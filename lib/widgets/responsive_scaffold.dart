@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../theme/wk_colors.dart';
 
 /// Wraps game screens to ensure a centered, mobile-first experience
