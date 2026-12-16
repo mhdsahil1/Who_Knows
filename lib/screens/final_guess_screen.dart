@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../game/game_engine.dart';
-import '../models/enums.dart';
 import '../theme/wk_colors.dart';
 import '../theme/wk_typography.dart';
+import '../widgets/leave_game_dialog.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/responsive_scaffold.dart';
 
@@ -36,6 +36,13 @@ class _FinalGuessScreenState extends State<FinalGuessScreen> {
     engine.submitFinalGuess(guess);
   }
 
+  Future<void> _onLeave(BuildContext context, GameEngine engine) async {
+    final confirmed = await LeaveGameDialog.show(context);
+    if (confirmed && context.mounted) {
+      engine.leaveGame();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final engine = context.watch<GameEngine>();
@@ -45,14 +52,18 @@ class _FinalGuessScreenState extends State<FinalGuessScreen> {
       return const SizedBox.shrink();
     }
 
-    final isOneShot = engine.state.settings.gameMode == GameMode.oneShotVote;
-    final caughtImposters = isOneShot && engine.state.selectedAccusedPlayers.length > 1
-        ? engine.state.selectedAccusedPlayers
-        : [caughtImposter];
+    final accusedImposters = engine.state.selectedAccusedPlayers
+        .where((p) => p.isImposter)
+        .toList();
+    final caughtImposters =
+        accusedImposters.isNotEmpty ? accusedImposters : [caughtImposter];
     final isMulti = caughtImposters.length > 1;
 
     return PopScope(
       canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onLeave(context, engine);
+      },
       child: ResponsiveScaffold(
         child: SafeArea(
           child: Padding(
@@ -60,12 +71,28 @@ class _FinalGuessScreenState extends State<FinalGuessScreen> {
             child: Column(
               children: [
                 const SizedBox(height: 16),
-                Text(
-                  'FINAL GUESS',
-                  style: WKTypography.label.copyWith(
-                    letterSpacing: 3,
-                    color: WKColors.red,
-                  ),
+                Row(
+                  children: [
+                    const SizedBox(width: 22),
+                    const Spacer(),
+                    Text(
+                      'FINAL GUESS',
+                      style: WKTypography.label.copyWith(
+                        letterSpacing: 3,
+                        color: WKColors.red,
+                      ),
+                    ),
+                    const Spacer(),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _onLeave(context, engine),
+                      child: const Icon(
+                        Icons.close_rounded,
+                        color: WKColors.textMuted,
+                        size: 22,
+                      ),
+                    ),
+                  ],
                 ),
                 const Spacer(flex: 1),
 
@@ -83,10 +110,11 @@ class _FinalGuessScreenState extends State<FinalGuessScreen> {
                 const SizedBox(height: 8),
                 Text(
                   isMulti
-                      ? 'You were caught. But you can still steal the win together.'
-                      : 'You were caught. But you can still steal the win.',
+                      ? 'You were exposed. Time to guess their word and pretend it was all calculated.'
+                      : 'You were exposed. Time to guess their word and act like it was all part of the plan.',
                   style: WKTypography.bodyMedium.copyWith(
                     color: WKColors.textSecondary,
+                    fontStyle: FontStyle.italic,
                   ),
                   textAlign: TextAlign.center,
                 ),

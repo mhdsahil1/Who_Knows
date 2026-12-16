@@ -1,15 +1,43 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../data/sarcastic_remarks.dart';
 import '../game/game_engine.dart';
 import '../models/enums.dart';
 import '../theme/wk_colors.dart';
+import '../theme/wk_physics.dart';
 import '../theme/wk_typography.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/responsive_scaffold.dart';
+import '../widgets/secret_word_text.dart';
 
 /// Screen 12 & 13 — Final Result & Game Over: Celebration, secret word recap, and player roles.
-class GameOverScreen extends StatelessWidget {
+class GameOverScreen extends StatefulWidget {
   const GameOverScreen({super.key});
+
+  @override
+  State<GameOverScreen> createState() => _GameOverScreenState();
+}
+
+class _GameOverScreenState extends State<GameOverScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _springController;
+
+  @override
+  void initState() {
+    super.initState();
+    _springController = AnimationController.unbounded(vsync: this, value: 0.0);
+    WKPhysics.animateSpring(
+      _springController,
+      target: 1.0,
+      spring: WKPhysics.weightySpring,
+    );
+  }
+
+  @override
+  void dispose() {
+    _springController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,27 +66,45 @@ class GameOverScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 28),
 
-                // Victory title
-                Text(
-                  isCivilianWin ? 'CIVILIANS\nWIN! 🎉' : 'IMPOSTER\nWINS! 😈',
-                  style: WKTypography.displayLarge.copyWith(
-                    color: winColor,
-                    fontSize: 42,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2,
-                    height: 1.0,
+                // Victory title with spring physics entrance
+                AnimatedBuilder(
+                  animation: _springController,
+                  builder: (context, child) {
+                    final progress = _springController.value;
+                    return Opacity(
+                      opacity: progress.clamp(0.0, 1.0),
+                      child: Transform.translate(
+                        offset: Offset(0, 18 * (1 - progress)),
+                        child: Transform.scale(
+                          scale: 0.8 + 0.2 * progress,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Text(
+                    isCivilianWin ? 'CIVILIANS\nWIN' : 'IMPOSTER\nWINS',
+                    style: WKTypography.displayLarge.copyWith(
+                      color: winColor,
+                      fontSize: 42,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2,
+                      height: 1.0,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                  textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  isCivilianWin
-                      ? 'The Imposter was exposed and failed the final guess!'
-                      : (finalGuess != null
-                          ? 'Caught... but successfully guessed the secret word!'
-                          : 'The Imposter deceived the whole table!'),
+                  SarcasticRemarks.getGameOverSubtitle(
+                    isCivilianWin: isCivilianWin,
+                    finalGuessAttempted: finalGuess != null,
+                    finalGuessSucceeded: !isCivilianWin && finalGuess != null,
+                    seed: word?.word,
+                  ),
                   style: WKTypography.bodyMedium.copyWith(
                     color: WKColors.textSecondary,
+                    fontStyle: FontStyle.italic,
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -85,17 +131,16 @@ class GameOverScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        engine.state.wordDistribution == WordDistribution.unique
+                      SecretWordText(
+                        text: engine.state.wordDistribution == WordDistribution.unique
                             ? 'CHAOS WORDS'
-                            : (word?.word.toUpperCase() ?? '???'),
+                            : (word?.word ?? '???'),
                         style: WKTypography.displayMedium.copyWith(
                           color: WKColors.yellow,
                           fontSize: engine.state.wordDistribution == WordDistribution.unique ? 24 : 32,
                           fontWeight: FontWeight.w900,
                           letterSpacing: 2,
                         ),
-                        textAlign: TextAlign.center,
                       ),
                       if (word != null) ...[
                         const SizedBox(height: 6),

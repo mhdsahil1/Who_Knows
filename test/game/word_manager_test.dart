@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:who_knows/constants/game_constants.dart';
 import 'package:who_knows/data/word_database.dart';
 import 'package:who_knows/game/word_manager.dart';
 
@@ -85,6 +86,25 @@ void main() {
       final cats = WordDatabase.categories;
       final sorted = List<String>.from(cats)..sort();
       expect(cats, equals(sorted));
+    });
+
+    test('contains no duplicate words (case-insensitive)', () {
+      final seen = <String>{};
+      for (final word in WordDatabase.allWords) {
+        final normalized = word.word.trim().toLowerCase();
+        expect(seen.add(normalized), isTrue,
+            reason: 'Duplicate word found: ${word.word} (${word.category})');
+      }
+    });
+
+    test('every category has enough words for max players', () {
+      for (final cat in WordDatabase.categories) {
+        expect(
+          WordDatabase.getWordCountForCategory(cat),
+          greaterThanOrEqualTo(GameConstants.maxPlayers),
+          reason: '$cat has fewer than ${GameConstants.maxPlayers} words',
+        );
+      }
     });
   });
 }

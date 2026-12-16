@@ -5,6 +5,8 @@ import '../models/game_settings.dart';
 /// Persists user settings locally using SharedPreferences.
 class StorageService {
   static const String _keySound = 'sound_enabled';
+  static const String _keyMusic = 'music_enabled';
+  static const String _keyVolume = 'audio_volume';
   static const String _keyVibration = 'vibration_enabled';
   static const String _keyImposterCount = 'imposter_count';
   static const String _keyCategory = 'selected_category';
@@ -26,6 +28,8 @@ class StorageService {
 
     return GameSettings(
       soundEnabled: prefs.getBool(_keySound) ?? true,
+      musicEnabled: prefs.getBool(_keyMusic) ?? true,
+      volume: (prefs.getDouble(_keyVolume) ?? 1.0).clamp(0.0, 1.0),
       vibrationEnabled: prefs.getBool(_keyVibration) ?? true,
       imposterCount: prefs.getInt(_keyImposterCount) ?? 1,
       selectedCategory: prefs.getString(_keyCategory),
@@ -42,6 +46,8 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
 
     await prefs.setBool(_keySound, settings.soundEnabled);
+    await prefs.setBool(_keyMusic, settings.musicEnabled);
+    await prefs.setDouble(_keyVolume, settings.volume.clamp(0.0, 1.0));
     await prefs.setBool(_keyVibration, settings.vibrationEnabled);
     await prefs.setInt(_keyImposterCount, settings.imposterCount);
     if (settings.selectedCategory != null) {

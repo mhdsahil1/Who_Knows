@@ -348,8 +348,7 @@ who_knows/
 │
 ├── assets/
 │   ├── icon/
-│   ├── images/
-│   └── videos/
+│   └── images/
 │
 ├── lib/
 │   ├── models/
@@ -366,34 +365,6 @@ who_knows/
 ├── pubspec.yaml
 └── README.md
 ```
-
----
-
-## Startup Experience
-
-The application opens with the SARCODE studio animation before transitioning into the Who Knows! game identity.
-
-```text
-┌─────────────────────┐
-│                     │
-│       SARCODE       │
-│                     │
-│  Build Beyond Ideas │
-│                     │
-└──────────┬──────────┘
-           │
-           ▼
-┌─────────────────────┐
-│                     │
-│     WHO KNOWS!      │
-│                     │
-└──────────┬──────────┘
-           │
-           ▼
-      HOME SCREEN
-```
-
-The startup sequence establishes the studio identity before entering the game.
 
 ---
 
@@ -526,7 +497,6 @@ build/app/outputs/flutter-apk/app-release.apk
 - [x] Up to 20 players
 - [x] Android release build
 - [x] Web support
-- [x] SARCODE startup branding
 
 ### Planned
 

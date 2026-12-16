@@ -256,6 +256,7 @@ void main() {
     // 15. Imposter elimination → final guess
     test('15. Imposter elimination → final guess', () {
       final engine = _setupAndStart(playerCount: 6);
+      engine.setFinalGuessEnabled(true);
       _revealAll(engine);
       engine.startVoting();
 
@@ -273,6 +274,7 @@ void main() {
     // 16. Correct final guess
     test('16. Correct final guess', () {
       final engine = _setupAndStart(playerCount: 6);
+      engine.setFinalGuessEnabled(true);
       _revealAll(engine);
       engine.startVoting();
 
@@ -292,6 +294,7 @@ void main() {
     // 17. Incorrect final guess
     test('17. Incorrect final guess', () {
       final engine = _setupAndStart(playerCount: 6);
+      engine.setFinalGuessEnabled(true);
       _revealAll(engine);
       engine.startVoting();
 
@@ -309,6 +312,7 @@ void main() {
     // 18. Game over
     test('18. Game over', () {
       final engine = _setupAndStart();
+      engine.setFinalGuessEnabled(true);
       _revealAll(engine);
       engine.startVoting();
 
@@ -326,6 +330,7 @@ void main() {
     // 19. Game reset
     test('19. Game reset', () {
       final engine = _setupAndStart(playerCount: 4);
+      engine.setFinalGuessEnabled(true);
       _revealAll(engine);
       engine.startVoting();
 

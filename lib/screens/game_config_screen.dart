@@ -7,15 +7,14 @@ import '../theme/wk_colors.dart';
 import '../theme/wk_typography.dart';
 import '../widgets/info_button.dart';
 import '../widgets/leave_game_dialog.dart';
-import '../widgets/option_tile.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/responsive_scaffold.dart';
 import '../widgets/setup_progress.dart';
 import '../widgets/toggle_option.dart';
 import 'category_selection_screen.dart';
 
-/// Setup Step 3/5 — WHO DOESN'T KNOW?
-/// Configures imposter count, chaos mode, chaos words, and final guess rule.
+/// Setup Step 2/3 — GAME SETUP
+/// Combines game mode, imposter count, and collapsible advanced rules.
 class GameConfigScreen extends StatefulWidget {
   const GameConfigScreen({super.key});
 
@@ -24,6 +23,8 @@ class GameConfigScreen extends StatefulWidget {
 }
 
 class _GameConfigScreenState extends State<GameConfigScreen> {
+  bool _showAdvancedRules = false;
+
   Future<void> _onLeave(GameEngine engine) async {
     final confirmed = await LeaveGameDialog.show(context);
     if (confirmed && mounted) {
@@ -47,6 +48,15 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
         !isChaos;
 
     final maxImposters = (playerCount - 1).clamp(1, playerCount);
+    final recommendedIsTwo = playerCount >= 6;
+    final showTeamwork = isChaos ||
+        isFixed2 ||
+        (isCustom && settings.customImposterCount >= 2);
+
+    final advancedSummaryParts = <String>[
+      'Final Guess ${settings.finalGuessEnabled ? "ON" : "OFF"}',
+      'Hints ${settings.showHintToImposter ? "ON" : "OFF"}',
+    ];
 
     return PopScope(
       canPop: true,
@@ -69,7 +79,7 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
                       ),
                     ),
                     const Spacer(),
-                    const SetupProgress(step: 3, total: 5),
+                    const SetupProgress(step: 2, total: 3),
                     const Spacer(),
                     GestureDetector(
                       onTap: () => _onLeave(engine),
@@ -90,7 +100,7 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
                   children: [
                     // Title
                     Text(
-                      "WHO DOESN'T\nKNOW?",
+                      'GAME\nSETUP',
                       style: WKTypography.displayMedium.copyWith(
                         height: 0.95,
                         letterSpacing: 2,
@@ -98,77 +108,148 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Set the stakes and game rules.',
+                      'Choose your mode and how many imposters.',
                       style: WKTypography.bodyMedium.copyWith(
                         color: WKColors.textSecondary,
                       ),
                     ),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 24),
 
-                    // Section: Imposters
+                    // Section: Game Mode (2 side-by-side cards)
+                    _sectionLabel('GAME MODE'),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
-                        Text(
-                          'IMPOSTER COUNT',
-                          style: WKTypography.label.copyWith(
-                            color: WKColors.textMuted,
-                            letterSpacing: 2,
+                        Expanded(
+                          child: _modeCard(
+                            title: 'CLASSIC',
+                            subtitle: 'Vote until caught',
+                            icon: Icons.replay_rounded,
+                            isSelected: settings.gameMode == GameMode.classic,
+                            onTap: () => engine.setGameMode(GameMode.classic),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        const InfoButton(
-                          title: 'IMPOSTER COUNT',
-                          explanation:
-                              'Imposters do not know the secret word. In a standard party group, 1 Imposter creates high tension, while 2 Imposters add chaotic deception.',
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _modeCard(
+                            title: 'ONE-SHOT',
+                            subtitle: 'One vote only',
+                            icon: Icons.adjust_rounded,
+                            isSelected:
+                                settings.gameMode == GameMode.oneShotVote,
+                            onTap: () =>
+                                engine.setGameMode(GameMode.oneShotVote),
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 24),
 
-                    // 1 Imposter option
-                    OptionTile(
-                      title: '1 IMPOSTER',
-                      subtitle: 'Recommended for 3-6 players',
-                      badge: 'RECOMMENDED',
-                      isSelected: isFixed1,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        engine.setImposterMode(ImposterMode.fixed);
-                        engine.setImposterCount(1);
-                      },
+                    // Section: Imposters (2x2 compact grid)
+                    Row(
+                      children: [
+                        _sectionLabel('IMPOSTERS'),
+                        const SizedBox(width: 8),
+                        const InfoButton(
+                          title: 'IMPOSTERS',
+                          explanation:
+                              'Imposters do not know the secret word. Choose a fixed count, set a custom count, or pick Chaos for a surprise.',
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 10),
-
-                    // 2 Imposters option
-                    OptionTile(
-                      title: '2 IMPOSTERS',
-                      subtitle: 'Recommended for 7+ players',
-                      isSelected: isFixed2,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        engine.setImposterMode(ImposterMode.fixed);
-                        engine.setImposterCount(2);
-                      },
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _imposterCard(
+                            title: '1 IMPOSTER',
+                            subtitle: recommendedIsTwo ? 'Classic' : 'Recommended',
+                            isSelected: isFixed1,
+                            onTap: () {
+                              engine.setImposterMode(ImposterMode.fixed);
+                              engine.setImposterCount(1);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _imposterCard(
+                            title: '2 IMPOSTERS',
+                            subtitle: recommendedIsTwo ? 'Recommended' : '7+ players',
+                            isSelected: isFixed2,
+                            onTap: () {
+                              engine.setImposterMode(ImposterMode.fixed);
+                              engine.setImposterCount(2);
+                            },
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _imposterCard(
+                            title: 'CUSTOM',
+                            subtitle: isCustom
+                                ? '${settings.customImposterCount} of $playerCount'
+                                : 'Pick 0–$maxImposters',
+                            isSelected: isCustom,
+                            onTap: () =>
+                                engine.setImposterMode(ImposterMode.custom),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _imposterCard(
+                            title: 'CHAOS',
+                            subtitle: 'Random ???',
+                            isSelected: isChaos,
+                            accentColor: WKColors.yellow,
+                            onTap: () =>
+                                engine.setImposterMode(ImposterMode.chaos),
+                          ),
+                        ),
+                      ],
+                    ),
 
-                    // Custom count option
-                    OptionTile(
-                      title: 'CUSTOM COUNT',
-                      subtitle: '${settings.customImposterCount} of $playerCount players',
-                      isSelected: isCustom,
-                      trailing: isCustom
-                          ? Row(
+                    // Inline Custom Count Stepper
+                    if (isCustom) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: WKColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: WKColors.blackMedium),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'CUSTOM IMPOSTERS',
+                              style: WKTypography.label.copyWith(
+                                color: WKColors.textSecondary,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
+                            Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
-                                  icon: const Icon(Icons.remove_circle_outline_rounded),
+                                  icon: const Icon(
+                                    Icons.remove_circle_outline_rounded,
+                                  ),
                                   color: WKColors.yellow,
-                                  onPressed: settings.customImposterCount > 1
+                                  onPressed: settings.customImposterCount > 0
                                       ? () {
                                           HapticFeedback.lightImpact();
                                           engine.setCustomImposterCount(
-                                              settings.customImposterCount - 1);
+                                            settings.customImposterCount - 1,
+                                          );
                                         }
                                       : null,
                                 ),
@@ -180,135 +261,156 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
                                   ),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.add_circle_outline_rounded),
+                                  icon: const Icon(
+                                    Icons.add_circle_outline_rounded,
+                                  ),
                                   color: WKColors.yellow,
-                                  onPressed: settings.customImposterCount < maxImposters
-                                      ? () {
-                                          HapticFeedback.lightImpact();
-                                          engine.setCustomImposterCount(
-                                              settings.customImposterCount + 1);
-                                        }
-                                      : null,
+                                  onPressed:
+                                      settings.customImposterCount < playerCount
+                                          ? () {
+                                              HapticFeedback.lightImpact();
+                                              engine.setCustomImposterCount(
+                                                settings.customImposterCount +
+                                                    1,
+                                              );
+                                            }
+                                          : null,
                                 ),
                               ],
-                            )
-                          : null,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        engine.setImposterMode(ImposterMode.custom);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-
-                    // Chaos Mode option
-                    OptionTile(
-                      title: 'CHAOS MODE',
-                      subtitle: 'Unknown number of imposters (0 to all!)',
-                      badge: 'CHAOS',
-                      badgeColor: WKColors.yellow,
-                      badgeTextColor: WKColors.black,
-                      isSelected: isChaos,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        engine.setImposterMode(ImposterMode.chaos);
-                      },
-                    ),
-                    const SizedBox(height: 28),
-
-                    // Section: Chaos Words (only visible if Chaos Mode is selected)
-                    if (isChaos) ...[
-                      Row(
-                        children: [
-                          Text(
-                            'CHAOS WORDS',
-                            style: WKTypography.label.copyWith(
-                              color: WKColors.yellow,
-                              letterSpacing: 2,
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          const InfoButton(
-                            title: 'CHAOS WORDS',
-                            explanation:
-                                'SHARED: All civilians get the exact same secret word.\n\nEVERYONE DIFFERENT: Each player gets a completely different secret word from the category!',
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
+                    ],
+
+                    // Chaos Words toggle (only visible if Chaos Mode is selected)
+                    if (isChaos) ...[
                       const SizedBox(height: 12),
                       ToggleOption(
                         label: 'EVERYONE DIFFERENT',
-                        subtitle: settings.wordDistribution == WordDistribution.unique
-                            ? 'Each player has a different secret word'
-                            : 'All civilians share one secret word',
-                        value: settings.wordDistribution == WordDistribution.unique,
+                        subtitle:
+                            settings.wordDistribution == WordDistribution.unique
+                                ? 'Each player gets a different secret word'
+                                : 'All civilians share one secret word',
+                        value:
+                            settings.wordDistribution == WordDistribution.unique,
                         onChanged: (val) {
                           HapticFeedback.selectionClick();
                           engine.setWordDistribution(
-                            val ? WordDistribution.unique : WordDistribution.shared,
+                            val
+                                ? WordDistribution.unique
+                                : WordDistribution.shared,
                           );
                         },
                       ),
-                      const SizedBox(height: 28),
                     ],
+                    const SizedBox(height: 24),
 
-                    // Section: Rules
-                    Row(
-                      children: [
-                        Text(
-                          'GAME RULES',
-                          style: WKTypography.label.copyWith(
-                            color: WKColors.textMuted,
-                            letterSpacing: 2,
+                    // Collapsible Advanced Rules
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _showAdvancedRules = !_showAdvancedRules);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: WKColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: _showAdvancedRules
+                                ? WKColors.yellow.withValues(alpha: 0.5)
+                                : WKColors.blackMedium,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        const InfoButton(
-                          title: 'GAME RULES',
-                          explanation:
-                              'Configure clue-giving, teamwork, and win condition rules.',
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'ADVANCED RULES',
+                                    style: WKTypography.headingSmall.copyWith(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    advancedSummaryParts.join(' • '),
+                                    style: WKTypography.bodySmall.copyWith(
+                                      color: WKColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              _showAdvancedRules
+                                  ? Icons.keyboard_arrow_up_rounded
+                                  : Icons.keyboard_arrow_down_rounded,
+                              color: WKColors.textMuted,
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    ToggleOption(
-                      label: 'FINAL GUESS',
-                      subtitle: 'Caught Imposter can guess word to steal win',
-                      value: settings.finalGuessEnabled,
-                      onChanged: (val) {
-                        HapticFeedback.selectionClick();
-                        engine.setFinalGuessEnabled(val);
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    ToggleOption(
-                      label: 'IMPOSTER START',
-                      subtitle: 'Can the Imposter give the first clue?',
-                      value: settings.canImposterStart,
-                      trueText: 'YES',
-                      falseText: 'NO',
-                      onChanged: (val) {
-                        HapticFeedback.selectionClick();
-                        engine.setCanImposterStart(val);
-                      },
-                    ),
-                    if (isChaos ||
-                        isFixed2 ||
-                        (isCustom && settings.customImposterCount >= 2)) ...[
-                      const SizedBox(height: 12),
+
+                    if (_showAdvancedRules) ...[
+                      const SizedBox(height: 10),
                       ToggleOption(
-                        label: 'IMPOSTERS KNOW EACH OTHER?',
-                        subtitle:
-                            'Imposters see teammate names during role reveal',
-                        value: settings.impostersKnowEachOther,
+                        label: 'FINAL GUESS',
+                        subtitle: 'Caught Imposter can guess word to steal win',
+                        value: settings.finalGuessEnabled,
+                        onChanged: (val) {
+                          HapticFeedback.selectionClick();
+                          engine.setFinalGuessEnabled(val);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      ToggleOption(
+                        label: 'CATEGORY HINT',
+                        subtitle: 'Imposter sees category name as a clue',
+                        value: settings.showHintToImposter,
+                        onChanged: (val) {
+                          HapticFeedback.selectionClick();
+                          engine.setShowHintToImposter(val);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      ToggleOption(
+                        label: 'IMPOSTER START',
+                        subtitle: 'Can the Imposter give the first clue?',
+                        value: settings.canImposterStart,
                         trueText: 'YES',
                         falseText: 'NO',
                         onChanged: (val) {
                           HapticFeedback.selectionClick();
-                          engine.setImpostersKnowEachOther(val);
+                          engine.setCanImposterStart(val);
                         },
                       ),
+                      if (showTeamwork) ...[
+                        const SizedBox(height: 10),
+                        ToggleOption(
+                          label: 'TEAMWORK',
+                          subtitle:
+                              'Imposters see teammate names during role reveal',
+                          value: settings.impostersKnowEachOther,
+                          trueText: 'YES',
+                          falseText: 'NO',
+                          onChanged: (val) {
+                            HapticFeedback.selectionClick();
+                            engine.setImpostersKnowEachOther(val);
+                          },
+                        ),
+                      ],
                     ],
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 24),
                   ],
                 ),
               ),
@@ -332,6 +434,126 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionLabel(String text) {
+    return Text(
+      text,
+      style: WKTypography.label.copyWith(
+        color: WKColors.textMuted,
+        letterSpacing: 2,
+      ),
+    );
+  }
+
+  Widget _modeCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: isSelected ? WKColors.offWhite : WKColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? WKColors.offWhite : WKColors.blackMedium,
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              icon,
+              color: isSelected ? WKColors.black : WKColors.yellow,
+              size: 20,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: WKTypography.headingSmall.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1,
+                color: isSelected ? WKColors.black : WKColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: WKTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: isSelected
+                    ? WKColors.black.withValues(alpha: 0.65)
+                    : WKColors.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _imposterCard({
+    required String title,
+    required String subtitle,
+    required bool isSelected,
+    required VoidCallback onTap,
+    Color? accentColor,
+  }) {
+    final activeBg = accentColor ?? WKColors.offWhite;
+
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: isSelected ? activeBg : WKColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? activeBg : WKColors.blackMedium,
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: WKTypography.headingSmall.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1,
+                color: isSelected ? WKColors.black : WKColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: WKTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: isSelected
+                    ? WKColors.black.withValues(alpha: 0.65)
+                    : WKColors.textMuted,
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/wk_colors.dart';
+import '../theme/wk_physics.dart';
 import '../theme/wk_typography.dart';
 
 /// Bold, solid-fill primary action button. No gradients, no glows.
@@ -35,17 +36,13 @@ class PrimaryButton extends StatefulWidget {
 class _PrimaryButtonState extends State<PrimaryButton>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
+    _controller = AnimationController.unbounded(
       vsync: this,
-      duration: const Duration(milliseconds: 100),
-    );
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.97).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+      value: 1.0,
     );
   }
 
@@ -57,20 +54,32 @@ class _PrimaryButtonState extends State<PrimaryButton>
 
   void _onTapDown(TapDownDetails details) {
     if (widget.onPressed != null && !widget.isLoading) {
-      _controller.forward();
+      WKPhysics.animateSpring(
+        _controller,
+        target: 0.95,
+        spring: WKPhysics.snappySpring,
+      );
       HapticFeedback.lightImpact();
     }
   }
 
   void _onTapUp(TapUpDetails details) {
     if (widget.onPressed != null && !widget.isLoading) {
-      _controller.reverse();
+      WKPhysics.animateSpring(
+        _controller,
+        target: 1.0,
+        spring: WKPhysics.bouncySpring,
+      );
     }
   }
 
   void _onTapCancel() {
     if (widget.onPressed != null && !widget.isLoading) {
-      _controller.reverse();
+      WKPhysics.animateSpring(
+        _controller,
+        target: 1.0,
+        spring: WKPhysics.bouncySpring,
+      );
     }
   }
 
@@ -81,9 +90,9 @@ class _PrimaryButtonState extends State<PrimaryButton>
     final fgColor = widget.textColor ?? WKColors.black;
 
     return AnimatedBuilder(
-      animation: _scaleAnimation,
+      animation: _controller,
       builder: (context, child) => Transform.scale(
-        scale: _scaleAnimation.value,
+        scale: _controller.value,
         child: child,
       ),
       child: SizedBox(

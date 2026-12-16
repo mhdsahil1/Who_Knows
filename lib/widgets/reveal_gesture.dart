@@ -1,50 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/wk_colors.dart';
+import '../theme/wk_physics.dart';
 import '../theme/wk_typography.dart';
 
-/// Vertical swipe-to-reveal interaction for secret role distribution.
+/// Full-screen (or card-sized) vertical swipe-to-reveal interaction.
 ///
-/// The user physically swipes upward to reveal hidden content.
-/// An arrow indicator transforms from ↑ to ↓ as the drag completes.
-/// Content is revealed via ClipRect + vertical offset.
+/// When [coverContent] is provided, the entire cover layer slides upward
+/// across the whole screen like a physical curtain to uncover [hiddenContent].
+/// Uses spring-physics simulation for velocity-aware snapping and overshoot.
 class RevealGesture extends StatefulWidget {
   final Widget hiddenContent;
+  final Widget? coverContent;
   final VoidCallback onRevealed;
   final Color accentColor;
 
   const RevealGesture({
     super.key,
     required this.hiddenContent,
+    this.coverContent,
     required this.onRevealed,
     this.accentColor = WKColors.offWhite,
   });
 
   @override
-  State<RevealGesture> createState() => _RevealGestureState();
+  State<RevealGesture> createState() => RevealGestureState();
 }
 
-class _RevealGestureState extends State<RevealGesture>
+class RevealGestureState extends State<RevealGesture>
     with SingleTickerProviderStateMixin {
-  double _dragProgress = 0.0; // 0 = hidden, 1 = fully revealed
+  double _dragProgress = 0.0; // 0 = covered, 1 = fully uncovered
   bool _isRevealed = false;
   late AnimationController _snapController;
-  late Animation<double> _snapAnimation;
-  static const double _revealThreshold = 0.45;
+  static const double _revealThreshold = 0.35;
+  double _lastDragSpan = 320.0;
 
   @override
   void initState() {
     super.initState();
-    _snapController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 300),
-    );
-    _snapAnimation = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _snapController, curve: Curves.easeOut),
-    );
+    _snapController = AnimationController.unbounded(vsync: this, value: 0.0);
     _snapController.addListener(() {
       setState(() {
-        _dragProgress = _snapAnimation.value;
+        _dragProgress = _snapController.value;
       });
     });
   }
@@ -55,71 +52,145 @@ class _RevealGestureState extends State<RevealGesture>
     super.dispose();
   }
 
+  /// Slides the cover back down over the screen before advancing to the next player.
+  Future<void> hide() async {
+    if (!mounted) return;
+    _isRevealed = false;
+    final ticker = WKPhysics.animateSpring(
+      _snapController,
+      target: 0.0,
+      spring: WKPhysics.snappySpring,
+    );
+    await Future.any([
+      ticker.orCancel.catchError((_) {}),
+      Future<void>.delayed(const Duration(milliseconds: 220)),
+    ]);
+  }
+
   void _onVerticalDragUpdate(DragUpdateDetails details) {
     if (_isRevealed) return;
+    _snapController.stop();
     setState(() {
       // Negative dy = upward drag → increase progress
-      _dragProgress = (_dragProgress - details.primaryDelta! / 250)
-          .clamp(0.0, 1.0);
+      _dragProgress =
+          (_dragProgress - (details.primaryDelta ?? 0.0) / _lastDragSpan)
+              .clamp(0.0, 1.0);
+      _snapController.value = _dragProgress;
     });
   }
 
   void _onVerticalDragEnd(DragEndDetails details) {
     if (_isRevealed) return;
-    if (_dragProgress >= _revealThreshold) {
-      // Snap to fully revealed
-      _snapAnimation = Tween<double>(
-        begin: _dragProgress,
-        end: 1.0,
-      ).animate(CurvedAnimation(
-        parent: _snapController..reset(),
-        curve: Curves.easeOut,
-      ));
-      _snapController.forward();
+    final velocity = -(details.primaryVelocity ?? 0.0) / _lastDragSpan;
+    final shouldReveal = _dragProgress >= _revealThreshold ||
+        (velocity > 1.5 && _dragProgress > 0.08);
+
+    if (shouldReveal) {
       _isRevealed = true;
       HapticFeedback.mediumImpact();
       widget.onRevealed();
+      WKPhysics.animateSpring(
+        _snapController,
+        target: 1.0,
+        velocity: velocity.clamp(0.0, 6.0),
+        spring: WKPhysics.bouncySpring,
+      );
     } else {
-      // Snap back to hidden
-      _snapAnimation = Tween<double>(
-        begin: _dragProgress,
-        end: 0.0,
-      ).animate(CurvedAnimation(
-        parent: _snapController..reset(),
-        curve: Curves.easeOut,
-      ));
-      _snapController.forward();
+      WKPhysics.animateSpring(
+        _snapController,
+        target: 0.0,
+        velocity: velocity.clamp(-6.0, 2.0),
+        spring: WKPhysics.snappySpring,
+      );
     }
+  }
+
+  void _onTapReveal() {
+    if (_isRevealed) return;
+    _isRevealed = true;
+    HapticFeedback.mediumImpact();
+    widget.onRevealed();
+    WKPhysics.animateSpring(
+      _snapController,
+      target: 1.0,
+      spring: WKPhysics.bouncySpring,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    // Arrow rotates from pointing up (0°) to pointing down (180°)
-    final arrowRotation = _dragProgress * 3.14159;
-    // Arrow opacity fades as drag completes
-    final arrowOpacity = (1.0 - _dragProgress * 0.7).clamp(0.3, 1.0);
-    // Arrow scale shrinks as drag progresses
-    final arrowScale = 1.0 - _dragProgress * 0.3;
+    if (widget.coverContent != null) {
+      return _buildFullScreenCurtain(context);
+    }
+    return _buildCompactCard(context);
+  }
+
+  Widget _buildFullScreenCurtain(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight.isFinite && constraints.maxHeight > 0
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+        _lastDragSpan = (height * 0.7).clamp(240.0, 560.0);
+
+        final clampedProgress = _dragProgress.clamp(0.0, 1.0);
+        final coverOffsetY = -_dragProgress * height;
+        final isCoverOffscreen = _isRevealed && clampedProgress >= 0.99;
+
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Bottom layer: full-screen revealed role & word
+              Transform.scale(
+                scale: 0.97 + 0.03 * _dragProgress,
+                child: widget.hiddenContent,
+              ),
+
+              // Top layer: full-screen cover that slides upward with the finger
+              if (!isCoverOffscreen)
+                IgnorePointer(
+                  ignoring: _isRevealed,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onVerticalDragUpdate: _onVerticalDragUpdate,
+                    onVerticalDragEnd: _onVerticalDragEnd,
+                    onTap: _onTapReveal,
+                    child: Transform.translate(
+                      offset: Offset(0, coverOffsetY),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: WKColors.black,
+                          border: Border(
+                            bottom: BorderSide(
+                              color: widget.accentColor.withValues(alpha: 0.55),
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                        child: widget.coverContent,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCompactCard(BuildContext context) {
+    _lastDragSpan = 250.0;
+    final clampedProgress = _dragProgress.clamp(0.0, 1.0);
+    final arrowRotation = clampedProgress * 3.14159;
+    final arrowOpacity = (1.0 - clampedProgress * 0.7).clamp(0.3, 1.0);
+    final arrowScale = (1.0 - clampedProgress * 0.3).clamp(0.7, 1.0);
 
     return GestureDetector(
       onVerticalDragUpdate: _onVerticalDragUpdate,
       onVerticalDragEnd: _onVerticalDragEnd,
-      onTap: !_isRevealed
-          ? () {
-              // Allow tap as fallback
-              _snapAnimation = Tween<double>(
-                begin: _dragProgress,
-                end: 1.0,
-              ).animate(CurvedAnimation(
-                parent: _snapController..reset(),
-                curve: Curves.easeOut,
-              ));
-              _snapController.forward();
-              _isRevealed = true;
-              HapticFeedback.mediumImpact();
-              widget.onRevealed();
-            }
-          : null,
+      onTap: !_isRevealed ? _onTapReveal : null,
       child: Container(
         width: double.infinity,
         constraints: const BoxConstraints(minHeight: 220),
@@ -127,28 +198,32 @@ class _RevealGestureState extends State<RevealGesture>
           color: WKColors.surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: widget.accentColor.withValues(alpha: 0.15 + _dragProgress * 0.35),
+            color:
+                widget.accentColor.withValues(alpha: 0.15 + clampedProgress * 0.35),
             width: 1,
           ),
         ),
         child: Stack(
           alignment: Alignment.center,
           children: [
-            // Hidden content (revealed by progress)
             Opacity(
-              opacity: _dragProgress,
+              opacity: clampedProgress,
               child: Transform.translate(
-                offset: Offset(0, 30 * (1 - _dragProgress)),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: widget.hiddenContent,
+                offset: Offset(0, 28 * (1 - _dragProgress)),
+                child: Transform.scale(
+                  scale: 0.95 + 0.05 * _dragProgress,
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: widget.hiddenContent,
+                  ),
                 ),
               ),
             ),
-            // Arrow indicator overlay (fades out as content appears)
-            if (!_isRevealed || _dragProgress < 1.0)
+            if (!_isRevealed || clampedProgress < 1.0)
               Opacity(
-                opacity: arrowOpacity,
+                opacity: _isRevealed
+                    ? (1.0 - clampedProgress).clamp(0.0, 1.0)
+                    : arrowOpacity,
                 child: Transform.scale(
                   scale: arrowScale,
                   child: Transform.rotate(

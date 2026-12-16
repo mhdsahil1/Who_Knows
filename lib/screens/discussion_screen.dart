@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../data/sarcastic_remarks.dart';
 import '../game/game_engine.dart';
 import '../models/enums.dart';
 import '../theme/wk_colors.dart';
@@ -94,7 +95,41 @@ class DiscussionScreen extends StatelessWidget {
                   ),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
+
+                // Observer sarcastic observation
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: WKColors.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: WKColors.yellow.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.visibility_outlined,
+                        size: 16,
+                        color: WKColors.yellow,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          SarcasticRemarks.getDiscussionNote(roundNumber, activeCount),
+                          style: WKTypography.bodySmall.copyWith(
+                            color: WKColors.offWhite,
+                            fontStyle: FontStyle.italic,
+                            height: 1.3,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
 
                 // Starting player indicator
                 if (startingPlayer != null) ...[

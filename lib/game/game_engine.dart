@@ -10,6 +10,7 @@ import '../models/game_state.dart';
 import '../models/player.dart';
 import '../models/word.dart';
 import '../services/associated_words_service.dart';
+import '../services/audio_service.dart';
 import '../services/my_words_service.dart';
 import 'role_manager.dart';
 import 'win_condition.dart';
@@ -26,6 +27,7 @@ class GameEngine extends ChangeNotifier {
   final WinCondition _winCondition;
   final MyWordsService _myWordsService;
   final AssociatedWordsService _associatedWordsService;
+  final AudioService _audioService;
 
   GameEngine({
     GameState? initialState,
@@ -34,13 +36,15 @@ class GameEngine extends ChangeNotifier {
     WinCondition? winCondition,
     MyWordsService? myWordsService,
     AssociatedWordsService? associatedWordsService,
+    AudioService? audioService,
   })  : _state = initialState ?? GameState(),
         _wordManager = wordManager ?? WordManager(),
         _roleManager = roleManager ?? RoleManager(),
         _winCondition = winCondition ?? const WinCondition(),
         _myWordsService = myWordsService ?? MyWordsService(),
         _associatedWordsService =
-            associatedWordsService ?? AssociatedWordsService();
+            associatedWordsService ?? AssociatedWordsService(),
+        _audioService = audioService ?? AudioService();
 
   /// Read-only access to current state.
   GameState get state => _state;
@@ -51,15 +55,26 @@ class GameEngine extends ChangeNotifier {
   /// Access to Associated Words service.
   AssociatedWordsService get associatedWordsService => _associatedWordsService;
 
+  /// Access to Audio service.
+  AudioService get audioService => _audioService;
+
+  void _setPhase(GamePhase nextPhase) {
+    final prevPhase = _state.phase;
+    _state.phase = nextPhase;
+    _audioService.syncForPhase(nextPhase, previousPhase: prevPhase);
+  }
+
   // ── Phase: LOBBY → PLAYER_SETUP ─────────────────────
 
   /// Start a new game from the lobby.
   void startNewGame() {
+    final prevPhase = _state.phase;
     _state = GameState(
       phase: GamePhase.playerSetup,
       settings: _state.settings,
     );
     _wordManager.reset();
+    _audioService.syncForPhase(GamePhase.playerSetup, previousPhase: prevPhase);
     notifyListeners();
   }
 
@@ -133,6 +148,7 @@ class GameEngine extends ChangeNotifier {
   /// Update game settings.
   void updateSettings(GameSettings newSettings) {
     _state.settings = newSettings;
+    _audioService.applySettings(newSettings);
     notifyListeners();
   }
 
@@ -143,13 +159,19 @@ class GameEngine extends ChangeNotifier {
       imposterCount: safeCount,
       customImposterCount: safeCount,
       imposterMode: ImposterMode.fixed,
+      wordDistribution: WordDistribution.shared,
     );
     notifyListeners();
   }
 
   /// Set the imposter mode (recommended, fixed, custom, chaos).
   void setImposterMode(ImposterMode mode) {
-    _state.settings = _state.settings.copyWith(imposterMode: mode);
+    _state.settings = _state.settings.copyWith(
+      imposterMode: mode,
+      wordDistribution: mode == ImposterMode.chaos
+          ? _state.settings.wordDistribution
+          : WordDistribution.shared,
+    );
     notifyListeners();
   }
 
@@ -159,6 +181,9 @@ class GameEngine extends ChangeNotifier {
     _state.settings = _state.settings.copyWith(
       customImposterCount: safeCount,
       imposterCount: safeCount,
+      wordDistribution: _state.settings.imposterMode == ImposterMode.chaos
+          ? _state.settings.wordDistribution
+          : WordDistribution.shared,
     );
     notifyListeners();
   }
@@ -170,8 +195,12 @@ class GameEngine extends ChangeNotifier {
   }
 
   /// Set word distribution (shared, unique).
+  /// Unique ("Everyone Different") only applies in Chaos Mode.
   void setWordDistribution(WordDistribution dist) {
-    _state.settings = _state.settings.copyWith(wordDistribution: dist);
+    final effectiveDist = _state.settings.imposterMode == ImposterMode.chaos
+        ? dist
+        : WordDistribution.shared;
+    _state.settings = _state.settings.copyWith(wordDistribution: effectiveDist);
     notifyListeners();
   }
 
@@ -255,6 +284,7 @@ class GameEngine extends ChangeNotifier {
   String? startGame([GameSettings? overrideSettings]) {
     if (overrideSettings != null) {
       _state.settings = overrideSettings;
+      _audioService.applySettings(overrideSettings);
     }
 
     if (_state.phase != GamePhase.playerSetup) {
@@ -442,7 +472,7 @@ class GameEngine extends ChangeNotifier {
     _state.startingPlayerId = eligible[Random().nextInt(eligible.length)].id;
 
     _state.roundNumber = 1;
-    _state.phase = GamePhase.roleReveal;
+    _setPhase(GamePhase.roleReveal);
     _state.currentRevealIndex = 0;
     notifyListeners();
     return null;
@@ -452,7 +482,7 @@ class GameEngine extends ChangeNotifier {
 
   /// Start or reset the role reveal phase.
   void beginRoleReveal() {
-    _state.phase = GamePhase.roleReveal;
+    _setPhase(GamePhase.roleReveal);
     _state.currentRevealIndex = 0;
     notifyListeners();
   }
@@ -472,13 +502,13 @@ class GameEngine extends ChangeNotifier {
 
   /// Complete role reveal and transition to discussion.
   void completeRoleReveal() {
-    _state.phase = GamePhase.discussion;
+    _setPhase(GamePhase.discussion);
     notifyListeners();
   }
 
   /// Complete countdown and transition to discussion.
   void completeCountdown() {
-    _state.phase = GamePhase.discussion;
+    _setPhase(GamePhase.discussion);
     notifyListeners();
   }
 
@@ -486,14 +516,14 @@ class GameEngine extends ChangeNotifier {
 
   /// Transition to the discussion screen.
   void startDiscussion() {
-    _state.phase = GamePhase.discussion;
+    _setPhase(GamePhase.discussion);
     notifyListeners();
   }
 
   /// End discussion and move to group voting screen.
   void startVoting() {
     if (_state.phase != GamePhase.discussion) return;
-    _state.phase = GamePhase.voting;
+    _setPhase(GamePhase.voting);
     _state.selectedAccusedPlayerId = null;
     notifyListeners();
   }
@@ -582,18 +612,18 @@ class GameEngine extends ChangeNotifier {
       if (!_state.settings.finalGuessEnabled) {
         _state.winner = Winner.civilians;
       }
-      _state.phase = GamePhase.voteResult;
+      _setPhase(GamePhase.voteResult);
     } else {
       _state.caughtImposter = null;
       _state.winner = Winner.imposters;
-      _state.phase = GamePhase.voteResult;
+      _setPhase(GamePhase.voteResult);
     }
 
     notifyListeners();
     return true;
   }
 
-  /// Confirm the group's vote for the selected player and process elimination.
+  /// Confirm the group's vote for 1 or more selected players and process elimination.
   bool confirmGroupVote([dynamic targetInput]) {
     if (_state.phase != GamePhase.voting) return false;
     if (targetInput is String) {
@@ -606,41 +636,49 @@ class GameEngine extends ChangeNotifier {
       return resolveOneShotVote();
     }
 
-    final accusedId = _state.selectedAccusedPlayerId;
-    if (accusedId == null) return false;
+    final targetIds = List<String>.from(_state.selectedAccusedPlayerIds);
+    if (targetIds.isEmpty) return false;
+    if (targetIds.toSet().length != targetIds.length) return false;
 
-    final targetIndex = _state.players.indexWhere((p) => p.id == accusedId);
-    if (targetIndex == -1) return false;
+    final maxSelectable = max(1, _state.activeImposters.length);
+    if (targetIds.length > maxSelectable) return false;
 
-    final eliminated = _state.players[targetIndex];
-    if (!eliminated.isActive) return false;
+    final targets = <Player>[];
+    for (final id in targetIds) {
+      final targetIndex = _state.players.indexWhere((p) => p.id == id);
+      if (targetIndex == -1) return false;
 
-    // Eliminate the selected player.
-    eliminated.eliminate();
-    _state.eliminatedPlayer = eliminated;
-
-    final outcome = _winCondition.evaluateAfterElimination(
-      eliminatedPlayer: eliminated,
-      remainingActivePlayers: _state.activePlayers,
-    );
-
-    switch (outcome) {
-      case RoundOutcome.imposterCaught:
-        _state.caughtImposter = eliminated;
-        _state.phase = GamePhase.voteResult;
-        break;
-      case RoundOutcome.civilianEliminated:
-        _state.caughtImposter = null;
-        _state.phase = GamePhase.voteResult;
-        break;
-      case RoundOutcome.impostersWin:
-        _state.winner = Winner.imposters;
-        _state.phase = GamePhase.gameOver;
-        break;
-      case RoundOutcome.invalid:
-        break;
+      final target = _state.players[targetIndex];
+      if (!target.isActive) return false;
+      targets.add(target);
     }
 
+    for (final target in targets) {
+      target.eliminate();
+    }
+    _state.eliminatedPlayer = targets.last;
+
+    final caughtImposters = targets.where((p) => p.isImposter).toList();
+    final remainingImposters = _state.activeImposters;
+    final remainingCivilians = _state.activeCivilians;
+
+    if (remainingImposters.isNotEmpty && remainingCivilians.length <= 1) {
+      _state.caughtImposter =
+          caughtImposters.isNotEmpty ? caughtImposters.first : null;
+      _state.winner = Winner.imposters;
+    } else if (caughtImposters.isNotEmpty) {
+      _state.caughtImposter = caughtImposters.first;
+      if (remainingImposters.isEmpty && !_state.settings.finalGuessEnabled) {
+        _state.winner = Winner.civilians;
+      } else {
+        _state.winner = Winner.none;
+      }
+    } else {
+      _state.caughtImposter = null;
+      _state.winner = Winner.none;
+    }
+
+    _setPhase(GamePhase.voteResult);
     notifyListeners();
     return true;
   }
@@ -648,10 +686,11 @@ class GameEngine extends ChangeNotifier {
   // ── Phase: VOTE_RESULT ──────────────────────────────
 
   /// Proceed from vote result screen:
-  /// - If Imposter caught:
+  /// - If Imposters won (<= 1 civilian remaining): moves to Game Over.
+  /// - If all Imposters caught:
   ///     - If finalGuessEnabled: moves to Final Guess screen.
-  ///     - If !finalGuessEnabled: Civilians win immediately if all imposters eliminated!
-  /// - If Civilian eliminated: resets for new round and returns directly to Discussion!
+  ///     - If !finalGuessEnabled: Civilians win immediately!
+  /// - Otherwise: resets for new round and returns directly to Discussion!
   void proceedFromVoteResult() {
     processVoteResult();
   }
@@ -669,28 +708,25 @@ class GameEngine extends ChangeNotifier {
         } else {
           _state.winner = Winner.imposters;
         }
-        _state.phase = GamePhase.gameOver;
+        _setPhase(GamePhase.gameOver);
         notifyListeners();
       }
       return;
     }
 
-    if (_state.caughtImposter != null) {
+    if (_state.winner == Winner.imposters) {
+      _setPhase(GamePhase.gameOver);
+      notifyListeners();
+    } else if (_state.activeImposters.isEmpty) {
       if (_state.settings.finalGuessEnabled) {
         startFinalGuess();
       } else {
-        // Final guess disabled: Civilians win immediately if all imposters caught
-        final remainingImposters = _state.activeImposters;
-        if (remainingImposters.isEmpty) {
-          _state.winner = Winner.civilians;
-          _state.phase = GamePhase.gameOver;
-        } else {
-          startNextRound();
-        }
+        _state.winner = Winner.civilians;
+        _setPhase(GamePhase.gameOver);
         notifyListeners();
       }
     } else {
-      // Civilian eliminated — return directly to discussion for remaining active players.
+      // At least 1 imposter and >= 2 civilians remain — continue to next round.
       startNextRound();
     }
   }
@@ -699,7 +735,7 @@ class GameEngine extends ChangeNotifier {
 
   /// Move to final guess screen.
   void startFinalGuess() {
-    _state.phase = GamePhase.finalGuess;
+    _setPhase(GamePhase.finalGuess);
     notifyListeners();
   }
 
@@ -719,14 +755,14 @@ class GameEngine extends ChangeNotifier {
     if (correct) {
       // Imposter guessed correctly — Imposter wins!
       _state.winner = Winner.imposters;
-      _state.phase = GamePhase.gameOver;
+      _setPhase(GamePhase.gameOver);
     } else {
       // Wrong guess.
       final remainingImposters = _state.activeImposters;
       if (remainingImposters.isEmpty) {
         // All imposters eliminated — Civilians win!
         _state.winner = Winner.civilians;
-        _state.phase = GamePhase.gameOver;
+        _setPhase(GamePhase.gameOver);
       } else {
         // Future multiple imposters branch: continue game.
         startNextRound();
@@ -755,7 +791,7 @@ class GameEngine extends ChangeNotifier {
             eligible[Random().nextInt(eligible.length)].id;
       }
     }
-    _state.phase = GamePhase.discussion;
+    _setPhase(GamePhase.discussion);
     notifyListeners();
   }
 
@@ -766,8 +802,10 @@ class GameEngine extends ChangeNotifier {
 
   /// Explicit alias for playAgain: resets game while preserving player names.
   void restartGame() {
+    final prevPhase = _state.phase;
     _state.resetForNewGame();
     _state.phase = GamePhase.playerSetup;
+    _audioService.syncForPhase(GamePhase.playerSetup, previousPhase: prevPhase);
     notifyListeners();
   }
 
@@ -776,11 +814,13 @@ class GameEngine extends ChangeNotifier {
 
   /// Return to lobby screen.
   void returnToLobby() {
+    final prevPhase = _state.phase;
     _state = GameState(
       phase: GamePhase.lobby,
       settings: _state.settings,
     );
     _wordManager.reset();
+    _audioService.syncForPhase(GamePhase.lobby, previousPhase: prevPhase);
     notifyListeners();
   }
 

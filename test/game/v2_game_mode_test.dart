@@ -389,5 +389,139 @@ void main() {
       expect(engine.toggleAccusedPlayer(p1, maxSelectable: 2), isTrue);
       expect(engine.state.selectedAccusedPlayerIds, equals([p2]));
     });
+
+    test('20. Classic Mode with 2 imposters: catching 1 continues, catching all wins', () {
+      final engine = _createEngine();
+      engine.startNewGame();
+      for (var i = 1; i <= 6; i++) {
+        engine.addPlayer('P$i');
+      }
+      engine.setGameMode(GameMode.classic);
+      engine.setImposterCount(2);
+      engine.setFinalGuessEnabled(true);
+      engine.startGame();
+
+      final imposters = engine.state.activeImposters;
+      expect(imposters.length, equals(2));
+
+      // Round 1: Catch 1st imposter -> VoteResult, then continues to Discussion (NOT Final Guess!)
+      engine.state.phase = GamePhase.voting;
+      engine.selectAccusedPlayer(imposters[0].id);
+      engine.confirmGroupVote();
+      expect(engine.state.phase, equals(GamePhase.voteResult));
+      expect(engine.state.activeImposters.length, equals(1));
+
+      engine.proceedFromVoteResult();
+      expect(engine.state.phase, equals(GamePhase.discussion));
+      expect(engine.state.roundNumber, equals(2));
+
+      // Round 2: Catch 2nd imposter -> now all imposters caught -> Final Guess (since enabled)
+      engine.startVoting();
+      engine.selectAccusedPlayer(imposters[1].id);
+      engine.confirmGroupVote();
+      expect(engine.state.phase, equals(GamePhase.voteResult));
+      expect(engine.state.activeImposters, isEmpty);
+
+      engine.proceedFromVoteResult();
+      expect(engine.state.phase, equals(GamePhase.finalGuess));
+    });
+
+    test('21. Classic Mode with 2 imposters continues until only 1 civilian remains', () {
+      final engine = _createEngine();
+      engine.startNewGame();
+      for (var i = 1; i <= 5; i++) {
+        engine.addPlayer('P$i');
+      }
+      engine.setGameMode(GameMode.classic);
+      engine.setImposterCount(2);
+      engine.startGame();
+
+      final civilians = engine.state.activeCivilians;
+      expect(civilians.length, equals(3));
+
+      // Eliminate 1st civilian -> 2 civilians vs 2 imposters -> continues!
+      engine.state.phase = GamePhase.voting;
+      engine.selectAccusedPlayer(civilians[0].id);
+      engine.confirmGroupVote();
+      expect(engine.state.phase, equals(GamePhase.voteResult));
+      expect(engine.state.winner, equals(Winner.none));
+
+      engine.proceedFromVoteResult();
+      expect(engine.state.phase, equals(GamePhase.discussion));
+
+      // Eliminate 2nd civilian -> only 1 civilian remains -> VoteResult then Imposters win!
+      engine.startVoting();
+      engine.selectAccusedPlayer(civilians[1].id);
+      engine.confirmGroupVote();
+      expect(engine.state.phase, equals(GamePhase.voteResult));
+      expect(engine.state.winner, equals(Winner.imposters));
+
+      engine.proceedFromVoteResult();
+      expect(engine.state.phase, equals(GamePhase.gameOver));
+      expect(engine.state.winner, equals(Winner.imposters));
+    });
+
+    test('22. Classic Mode with 2 imposters allows nominating 2 imposters at once to win', () {
+      final engine = _createEngine();
+      engine.startNewGame();
+      for (var i = 1; i <= 6; i++) {
+        engine.addPlayer('P$i');
+      }
+      engine.setGameMode(GameMode.classic);
+      engine.setImposterCount(2);
+      engine.startGame();
+
+      final imposters = engine.state.activeImposters;
+      final civilians = engine.state.activeCivilians;
+      engine.state.phase = GamePhase.voting;
+
+      // Cannot nominate 3 when only 2 imposters remain
+      expect(
+        engine.confirmGroupVote([imposters[0].id, imposters[1].id, civilians[0].id]),
+        isFalse,
+      );
+
+      // Nominate both imposters together
+      expect(engine.confirmGroupVote([imposters[0].id, imposters[1].id]), isTrue);
+      expect(engine.state.phase, equals(GamePhase.voteResult));
+      expect(engine.state.activeImposters, isEmpty);
+
+      engine.proceedFromVoteResult();
+      expect(engine.state.phase, equals(GamePhase.gameOver));
+      expect(engine.state.winner, equals(Winner.civilians));
+    });
+
+    test('23. Classic Mode mixed nomination (1 imposter + 1 innocent) continues with 1 imposter remaining', () {
+      final engine = _createEngine();
+      engine.startNewGame();
+      for (var i = 1; i <= 6; i++) {
+        engine.addPlayer('P$i');
+      }
+      engine.setGameMode(GameMode.classic);
+      engine.setImposterCount(2);
+      engine.startGame();
+
+      final imposter = engine.state.activeImposters.first;
+      final civilian = engine.state.activeCivilians.first;
+      engine.state.phase = GamePhase.voting;
+
+      expect(engine.confirmGroupVote([imposter.id, civilian.id]), isTrue);
+      expect(engine.state.phase, equals(GamePhase.voteResult));
+      expect(engine.state.activeImposters.length, equals(1));
+      expect(engine.state.winner, equals(Winner.none));
+
+      engine.proceedFromVoteResult();
+      expect(engine.state.phase, equals(GamePhase.discussion));
+
+      // Now only 1 imposter remains -> cannot nominate 2 anymore
+      engine.startVoting();
+      expect(
+        engine.confirmGroupVote([
+          engine.state.activeImposters.first.id,
+          engine.state.activeCivilians.first.id,
+        ]),
+        isFalse,
+      );
+    });
   });
 }

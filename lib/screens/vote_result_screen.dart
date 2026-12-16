@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../data/sarcastic_remarks.dart';
 import '../game/game_engine.dart';
 import '../models/enums.dart';
 import '../models/player.dart';
 import '../theme/wk_colors.dart';
+import '../theme/wk_physics.dart';
 import '../theme/wk_typography.dart';
+import '../widgets/leave_game_dialog.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/responsive_scaffold.dart';
 
@@ -19,39 +22,38 @@ class VoteResultScreen extends StatefulWidget {
 
 class _VoteResultScreenState extends State<VoteResultScreen>
     with SingleTickerProviderStateMixin {
-  late AnimationController _animController;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _fadeAnimation;
+  late final AnimationController _springController;
 
   @override
   void initState() {
     super.initState();
-    _animController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 700),
+    _springController = AnimationController.unbounded(vsync: this, value: 0.72);
+    WKPhysics.animateSpring(
+      _springController,
+      target: 1.0,
+      spring: WKPhysics.bouncySpring,
     );
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
-      CurvedAnimation(parent: _animController, curve: Curves.elasticOut),
-    );
-    _fadeAnimation = CurvedAnimation(
-      parent: _animController,
-      curve: Curves.easeIn,
-    );
-    _animController.forward();
     HapticFeedback.heavyImpact();
   }
 
   @override
   void dispose() {
-    _animController.dispose();
+    _springController.dispose();
     super.dispose();
+  }
+
+  Future<void> _onLeave(BuildContext context, GameEngine engine) async {
+    final confirmed = await LeaveGameDialog.show(context);
+    if (confirmed && context.mounted) {
+      engine.leaveGame();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final engine = context.watch<GameEngine>();
     final isOneShot = engine.state.settings.gameMode == GameMode.oneShotVote;
-    final accusedPlayers = isOneShot && engine.state.selectedAccusedPlayers.isNotEmpty
+    final accusedPlayers = engine.state.selectedAccusedPlayers.isNotEmpty
         ? engine.state.selectedAccusedPlayers
         : (engine.getLastEliminatedPlayer() != null
             ? [engine.getLastEliminatedPlayer()!]
@@ -64,15 +66,54 @@ class _VoteResultScreenState extends State<VoteResultScreen>
     final isMulti = accusedPlayers.length > 1;
     final totalImpostersCount =
         engine.state.players.where((p) => p.isImposter).length;
-    final allAreImposters = accusedPlayers.every((p) => p.isImposter);
-    final caughtAllImposters = isOneShot
+    final remainingImpostersCount = engine.state.activeImposters.length;
+    final caughtInVoteCount = accusedPlayers.where((p) => p.isImposter).length;
+    final civiliansInVoteCount = accusedPlayers.length - caughtInVoteCount;
+    final allAreImposters = caughtInVoteCount == accusedPlayers.length;
+    final isMixedClassic =
+        !isOneShot && isMulti && caughtInVoteCount > 0 && civiliansInVoteCount > 0;
+    final caughtImposterThisRound = isOneShot
         ? (allAreImposters && accusedPlayers.length == totalImpostersCount)
-        : accusedPlayers.first.isImposter;
+        : caughtInVoteCount > 0;
+    final allImpostersCaught = isOneShot
+        ? caughtImposterThisRound
+        : (caughtImposterThisRound &&
+            remainingImpostersCount == 0 &&
+            engine.state.winner != Winner.imposters);
+    final impostersWonOnVote = engine.state.winner == Winner.imposters;
 
-    final accentColor = caughtAllImposters ? WKColors.red : WKColors.green;
+    final Color accentColor;
+    final Color badgeTextColor;
+    if (isMixedClassic) {
+      accentColor = WKColors.yellow;
+      badgeTextColor = WKColors.black;
+    } else if (caughtImposterThisRound) {
+      accentColor = WKColors.red;
+      badgeTextColor = WKColors.offWhite;
+    } else {
+      accentColor = WKColors.green;
+      badgeTextColor = WKColors.black;
+    }
+
+    final String badgeText;
+    if (isOneShot) {
+      badgeText = isMulti
+          ? (caughtImposterThisRound ? 'IMPOSTERS CAUGHT!' : 'NOT ALL IMPOSTERS')
+          : (caughtImposterThisRound ? 'IMPOSTER CAUGHT!' : 'INNOCENT CIVILIAN');
+    } else if (isMixedClassic) {
+      badgeText = '$caughtInVoteCount IMPOSTER, $civiliansInVoteCount INNOCENT';
+    } else if (caughtImposterThisRound) {
+      badgeText =
+          caughtInVoteCount > 1 ? 'IMPOSTERS CAUGHT!' : 'IMPOSTER CAUGHT!';
+    } else {
+      badgeText = isMulti ? 'INNOCENT CIVILIANS' : 'INNOCENT CIVILIAN';
+    }
 
     return PopScope(
       canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onLeave(context, engine);
+      },
       child: ResponsiveScaffold(
         child: SafeArea(
           child: Padding(
@@ -80,12 +121,28 @@ class _VoteResultScreenState extends State<VoteResultScreen>
             child: Column(
               children: [
                 const SizedBox(height: 16),
-                Text(
-                  'ELIMINATION REVEAL',
-                  style: WKTypography.label.copyWith(
-                    letterSpacing: 3,
-                    color: WKColors.textMuted,
-                  ),
+                Row(
+                  children: [
+                    const SizedBox(width: 22),
+                    const Spacer(),
+                    Text(
+                      'ELIMINATION REVEAL',
+                      style: WKTypography.label.copyWith(
+                        letterSpacing: 3,
+                        color: WKColors.textMuted,
+                      ),
+                    ),
+                    const Spacer(),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _onLeave(context, engine),
+                      child: const Icon(
+                        Icons.close_rounded,
+                        color: WKColors.textMuted,
+                        size: 22,
+                      ),
+                    ),
+                  ],
                 ),
                 const Spacer(flex: 1),
 
@@ -111,33 +168,69 @@ class _VoteResultScreenState extends State<VoteResultScreen>
                 ),
                 const SizedBox(height: 20),
 
-                // Dramatic Role Reveal with Scale & Fade
-                ScaleTransition(
-                  scale: _scaleAnimation,
+                // Dramatic Role Reveal with Spring Physics
+                AnimatedBuilder(
+                  animation: _springController,
+                  builder: (context, child) {
+                    final fade =
+                        ((_springController.value - 0.72) / 0.28).clamp(0.0, 1.0);
+                    return Transform.scale(
+                      scale: _springController.value,
+                      child: Opacity(
+                        opacity: fade,
+                        child: child,
+                      ),
+                    );
+                  },
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
                     decoration: BoxDecoration(
                       color: accentColor,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: FadeTransition(
-                      opacity: _fadeAnimation,
-                      child: Text(
-                        isMulti
-                            ? (caughtAllImposters ? 'IMPOSTERS! 😈' : 'NOT ALL IMPOSTERS! ❌')
-                            : (caughtAllImposters ? 'IMPOSTER! 😈' : 'CIVILIAN! 😇'),
-                        style: WKTypography.displayMedium.copyWith(
-                          color: caughtAllImposters ? WKColors.offWhite : WKColors.black,
-                          fontSize: isMulti ? 26 : 32,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 2,
-                        ),
-                        textAlign: TextAlign.center,
+                    child: Text(
+                      badgeText,
+                      style: WKTypography.displayMedium.copyWith(
+                        color: badgeTextColor,
+                        fontSize: isMulti ? 22 : 30,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2,
                       ),
+                      textAlign: TextAlign.center,
                     ),
                   ),
                 ),
-                const SizedBox(height: 28),
+                if (isMixedClassic) ...[
+                  const SizedBox(height: 16),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: accusedPlayers.map((p) {
+                      final color = p.isImposter ? WKColors.red : WKColors.green;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: color.withValues(alpha: 0.5)),
+                        ),
+                        child: Text(
+                          '${p.name.toUpperCase()} • ${p.isImposter ? "IMPOSTER" : "CIVILIAN"}',
+                          style: WKTypography.label.copyWith(
+                            fontSize: 11,
+                            color: color,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+                const SizedBox(height: 24),
 
                 // Reaction Card
                 Container(
@@ -148,47 +241,62 @@ class _VoteResultScreenState extends State<VoteResultScreen>
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: WKColors.blackMedium),
                   ),
-                  child: Text(
-                    caughtAllImposters
-                        ? (engine.state.finalGuessEnabled
-                            ? (isMulti
-                                ? "The group caught ALL Imposters!\nOne last chance for them to guess the secret word..."
-                                : "The group caught the Imposter!\nOne last chance for them to guess the secret word...")
-                            : (isMulti
-                                ? "The group caught ALL Imposters!\nFinal Guess is OFF: Civilians win!"
-                                : "The group caught the Imposter!\nFinal Guess is OFF: Civilians win!"))
-                        : (isOneShot
-                            ? (isMulti
-                                ? "Oops! You didn't catch all the Imposters correctly.\nWith only one vote, the Imposters win!"
-                                : "Oops! You eliminated an innocent civilian.\nWith only one vote, the Imposter wins!")
-                            : "Oops! You eliminated an innocent civilian.\nThe real Imposter is still among you!"),
-                    style: WKTypography.bodyMedium.copyWith(
-                      color: WKColors.offWhite,
-                      height: 1.4,
-                    ),
-                    textAlign: TextAlign.center,
+                  child: Column(
+                    children: [
+                      Text(
+                        caughtImposterThisRound
+                            ? SarcasticRemarks.getImposterCaughtRemark(accusedPlayers.first.id)
+                            : SarcasticRemarks.getCivilianEliminatedRemark(accusedPlayers.first.id),
+                        style: WKTypography.bodyMedium.copyWith(
+                          color: WKColors.yellow,
+                          fontStyle: FontStyle.italic,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _buildResultMessage(
+                          isOneShot: isOneShot,
+                          isMulti: isMulti,
+                          caughtImposterThisRound: caughtImposterThisRound,
+                          allImpostersCaught: allImpostersCaught,
+                          impostersWonOnVote: impostersWonOnVote,
+                          remainingImpostersCount: remainingImpostersCount,
+                          finalGuessEnabled: engine.state.finalGuessEnabled,
+                        ),
+                        style: WKTypography.bodySmall.copyWith(
+                          color: WKColors.textSecondary,
+                          height: 1.35,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ),
                 ),
                 const Spacer(flex: 2),
 
                 // Primary CTA
                 PrimaryButton(
-                  text: caughtAllImposters
+                  text: allImpostersCaught
                       ? (engine.state.finalGuessEnabled
                           ? 'FINAL GUESS'
                           : 'VIEW RESULTS')
-                      : (isOneShot ? 'VIEW RESULTS' : 'CONTINUE DISCUSSION'),
-                  color: caughtAllImposters
+                      : (impostersWonOnVote
+                          ? 'VIEW RESULTS'
+                          : 'CONTINUE DISCUSSION'),
+                  color: (allImpostersCaught || impostersWonOnVote)
                       ? WKColors.red
-                      : (isOneShot ? WKColors.red : WKColors.green),
-                  textColor: (caughtAllImposters || isOneShot)
+                      : WKColors.green,
+                  textColor: (allImpostersCaught || impostersWonOnVote)
                       ? WKColors.offWhite
                       : WKColors.black,
-                  icon: caughtAllImposters
+                  icon: allImpostersCaught
                       ? (engine.state.finalGuessEnabled
                           ? Icons.psychology_rounded
                           : Icons.emoji_events_rounded)
-                      : (isOneShot
+                      : (impostersWonOnVote
                           ? Icons.emoji_events_rounded
                           : Icons.forum_rounded),
                   onPressed: () {
@@ -203,5 +311,45 @@ class _VoteResultScreenState extends State<VoteResultScreen>
         ),
       ),
     );
+  }
+
+  String _buildResultMessage({
+    required bool isOneShot,
+    required bool isMulti,
+    required bool caughtImposterThisRound,
+    required bool allImpostersCaught,
+    required bool impostersWonOnVote,
+    required int remainingImpostersCount,
+    required bool finalGuessEnabled,
+  }) {
+    if (caughtImposterThisRound) {
+      if (!allImpostersCaught) {
+        return remainingImpostersCount == 1
+            ? '1 imposter remaining. Another one to go!'
+            : '$remainingImpostersCount imposters remaining. Another one to go!';
+      }
+      if (finalGuessEnabled) {
+        return isMulti
+            ? 'One last chance for the Imposters to guess the secret word...'
+            : 'One last chance for the Imposter to guess the secret word...';
+      }
+      return isMulti
+          ? 'All imposters caught! Civilians win!'
+          : 'Imposter caught! Civilians win!';
+    }
+
+    if (isOneShot) {
+      return isMulti
+          ? 'With only one vote available, the Imposters take the victory!'
+          : 'With only one vote available, the Imposter takes the win!';
+    }
+
+    if (impostersWonOnVote) {
+      return 'Only 1 civilian remains — the Imposters take the win!';
+    }
+
+    return remainingImpostersCount > 1
+        ? 'The Imposters are still sitting at this table.'
+        : 'The real Imposter is still sitting at this table.';
   }
 }

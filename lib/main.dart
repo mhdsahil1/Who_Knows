@@ -28,13 +28,14 @@ void main() async {
   final savedSettings = await storageService.loadSettings();
 
   // Initialize audio service.
-  final audioService = AudioService();
-  audioService.setSoundEnabled(savedSettings.soundEnabled);
+  final audioService = AudioService.instance;
+  audioService.applySettings(savedSettings);
   await audioService.initialize();
 
   // Create the game engine with saved settings.
-  final engine = GameEngine();
+  final engine = GameEngine(audioService: audioService);
   engine.updateSettings(savedSettings);
+  audioService.syncForPhase(engine.state.phase);
 
   runApp(
     ChangeNotifierProvider.value(

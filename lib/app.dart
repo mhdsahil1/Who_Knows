@@ -8,22 +8,45 @@ import 'screens/final_guess_screen.dart';
 import 'screens/game_over_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/how_to_play_screen.dart';
-import 'screens/intro_screen.dart';
 import 'screens/player_setup_screen.dart';
 import 'screens/role_reveal_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/splash_screen.dart';
 import 'screens/vote_result_screen.dart';
 import 'screens/voting_screen.dart';
 import 'theme/app_theme.dart';
+import 'theme/wk_physics.dart';
 
 /// Root app widget. Provides GameEngine via Provider and routes by game phase.
-class WhoKnowsApp extends StatelessWidget {
-  final bool skipIntro;
+class WhoKnowsApp extends StatefulWidget {
+  final bool skipSplash;
 
   const WhoKnowsApp({
     super.key,
-    this.skipIntro = false,
+    this.skipSplash = false,
   });
+
+  @override
+  State<WhoKnowsApp> createState() => _WhoKnowsAppState();
+}
+
+class _WhoKnowsAppState extends State<WhoKnowsApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    context.read<GameEngine>().audioService.handleAppLifecycleState(state);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +54,8 @@ class WhoKnowsApp extends StatelessWidget {
       title: 'Who Knows!',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
-      home: skipIntro ? const GameRouter() : const IntroScreen(),
+      scrollBehavior: const WKScrollBehavior(),
+      home: widget.skipSplash ? const GameRouter() : const SplashScreen(),
     );
   }
 }
@@ -48,7 +72,17 @@ class GameRouter extends StatelessWidget {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
       transitionBuilder: (child, animation) {
-        return FadeTransition(opacity: animation, child: child);
+        final slide = Tween<Offset>(
+          begin: const Offset(0, 0.03),
+          end: Offset.zero,
+        ).animate(CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        ));
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(position: slide, child: child),
+        );
       },
       child: _screenForPhase(context, engine, phase),
     );

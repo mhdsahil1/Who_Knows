@@ -12,6 +12,8 @@ class GameSettings {
   final WordDistribution wordDistribution;
   final bool finalGuessEnabled;
   final bool soundEnabled;
+  final bool musicEnabled;
+  final double volume;
   final bool vibrationEnabled;
   final bool showHintToImposter;
   final bool myWordsEnabled;
@@ -27,15 +29,18 @@ class GameSettings {
     String? selectedCategory,
     this.gameMode = GameMode.classic,
     this.wordDistribution = WordDistribution.shared,
-    this.finalGuessEnabled = true,
+    this.finalGuessEnabled = false,
     this.soundEnabled = true,
+    this.musicEnabled = true,
+    double volume = 1.0,
     this.vibrationEnabled = true,
     this.showHintToImposter = true,
     this.myWordsEnabled = false,
     this.associatedWordsEnabled = false,
     this.canImposterStart = true,
     this.impostersKnowEachOther = false,
-  }) : selectedCategories = selectedCategory != null
+  }) : volume = volume.clamp(0.0, 1.0),
+       selectedCategories = selectedCategory != null
             ? {selectedCategory}
             : (selectedCategories ?? WordDatabase.categories.toSet());
 
@@ -54,6 +59,8 @@ class GameSettings {
     WordDistribution? wordDistribution,
     bool? finalGuessEnabled,
     bool? soundEnabled,
+    bool? musicEnabled,
+    double? volume,
     bool? vibrationEnabled,
     bool? showHintToImposter,
     bool? myWordsEnabled,
@@ -81,6 +88,8 @@ class GameSettings {
       wordDistribution: wordDistribution ?? this.wordDistribution,
       finalGuessEnabled: finalGuessEnabled ?? this.finalGuessEnabled,
       soundEnabled: soundEnabled ?? this.soundEnabled,
+      musicEnabled: musicEnabled ?? this.musicEnabled,
+      volume: volume ?? this.volume,
       vibrationEnabled: vibrationEnabled ?? this.vibrationEnabled,
       showHintToImposter: showHintToImposter ?? this.showHintToImposter,
       myWordsEnabled: myWordsEnabled ?? this.myWordsEnabled,
@@ -97,7 +106,7 @@ class GameSettings {
       'GameSettings(imposters: $imposterCount, mode: $imposterMode, '
       'custom: $customImposterCount, cats: ${selectedCategories.length}, '
       'gameMode: $gameMode, dist: $wordDistribution, finalGuess: $finalGuessEnabled, '
-      'sound: $soundEnabled, vib: $vibrationEnabled, '
+      'sound: $soundEnabled, music: $musicEnabled, volume: $volume, vib: $vibrationEnabled, '
       'showHint: $showHintToImposter, myWords: $myWordsEnabled, '
       'assocWords: $associatedWordsEnabled, canImposterStart: $canImposterStart, '
       'impostersKnowEachOther: $impostersKnowEachOther)';

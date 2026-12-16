@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../data/sarcastic_remarks.dart';
 import '../game/game_engine.dart';
 import '../models/enums.dart';
 import '../theme/wk_colors.dart';
 import '../theme/wk_typography.dart';
+import '../widgets/leave_game_dialog.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/responsive_scaffold.dart';
 import '../widgets/vote_player_tile.dart';
@@ -21,6 +23,13 @@ class VotingScreen extends StatefulWidget {
 
 class _VotingScreenState extends State<VotingScreen> {
   bool _isSubmitting = false;
+
+  Future<void> _onLeave(BuildContext context, GameEngine engine) async {
+    final confirmed = await LeaveGameDialog.show(context);
+    if (confirmed && context.mounted) {
+      engine.leaveGame();
+    }
+  }
 
   void _onConfirmVote(BuildContext context, GameEngine engine) async {
     final selectedPlayers = engine.state.selectedAccusedPlayers;
@@ -78,11 +87,12 @@ class _VotingScreenState extends State<VotingScreen> {
             Text(
               isOneShot
                   ? (isMulti
-                      ? 'Everyone agrees? You must catch ALL ${selectedPlayers.length} Imposters to win.'
-                      : 'Everyone agrees? This is your only vote.')
-                  : 'Are you sure? This will eliminate them and reveal their role.',
+                      ? 'Catch ALL ${selectedPlayers.length} Imposters now, or lose immediately.'
+                      : 'This is your only vote. Hope your detective skills are sharper than usual.')
+                  : SarcasticRemarks.getVotingAccusation(namesText),
               style: WKTypography.bodyMedium.copyWith(
                 color: WKColors.textSecondary,
+                fontStyle: isOneShot ? FontStyle.normal : FontStyle.italic,
               ),
               textAlign: TextAlign.center,
             ),
@@ -123,15 +133,21 @@ class _VotingScreenState extends State<VotingScreen> {
     final selectedIds = engine.state.selectedAccusedPlayerIds;
     final isOneShot = engine.state.settings.gameMode == GameMode.oneShotVote;
     final isChaos = engine.state.settings.imposterMode == ImposterMode.chaos;
+    final remainingImpostersCount = engine.state.activeImposters.length;
     final totalImposters = isChaos
-        ? engine.state.activeImposters.length
+        ? remainingImpostersCount
         : engine.state.settings.imposterCount;
-    final requiredCount = totalImposters < 1 ? 1 : totalImposters;
-    final isMultiImposter = isOneShot && requiredCount >= 2;
+    final oneShotRequiredCount = totalImposters < 1 ? 1 : totalImposters;
+    final classicMaxSelectable =
+        remainingImpostersCount < 1 ? 1 : remainingImpostersCount;
+    final isOneShotMulti = isOneShot && oneShotRequiredCount >= 2;
+    final isClassicMulti = !isOneShot && classicMaxSelectable >= 2;
+    final isMultiSelectable = isOneShotMulti || isClassicMulti;
+    final maxSelectable = isOneShot ? oneShotRequiredCount : classicMaxSelectable;
     final isLocked = _isSubmitting || engine.state.oneShotVoteCompleted;
 
-    final isSelectionReady = isMultiImposter
-        ? selectedIds.length == requiredCount
+    final isSelectionReady = isOneShotMulti
+        ? selectedIds.length == oneShotRequiredCount
         : selectedIds.isNotEmpty;
 
     return PopScope(
@@ -168,14 +184,24 @@ class _VotingScreenState extends State<VotingScreen> {
                       ),
                     ),
                     const Spacer(),
-                    const SizedBox(width: 24),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: isLocked ? null : () => _onLeave(context, engine),
+                      child: Icon(
+                        Icons.close_rounded,
+                        color: isLocked ? Colors.transparent : WKColors.textMuted,
+                        size: 22,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 28),
 
                 // Title
                 Text(
-                  isMultiImposter ? "WHO ARE THE\nIMPOSTERS?" : "WHO'S THE\nIMPOSTER?",
+                  isMultiSelectable
+                      ? "WHO ARE THE\nIMPOSTERS?"
+                      : "WHO'S THE\nIMPOSTER?",
                   style: WKTypography.displayMedium.copyWith(
                     height: 0.95,
                     letterSpacing: 2,
@@ -184,12 +210,18 @@ class _VotingScreenState extends State<VotingScreen> {
                 const SizedBox(height: 8),
                 Text(
                   isOneShot
-                      ? (isMultiImposter
-                          ? "Select all $requiredCount imposters (${selectedIds.length}/$requiredCount selected).\nIf even one choice is wrong, Imposters win!"
+                      ? (isOneShotMulti
+                          ? "Select all $oneShotRequiredCount imposters (${selectedIds.length}/$oneShotRequiredCount selected).\nIf even one choice is wrong, Imposters win!"
                           : "This is your only vote. Choose the imposter.")
-                      : "Choose the player your group agreed on.",
+                      : (isClassicMulti
+                          ? (isChaos
+                              ? "Nominate 1 or more suspects (${selectedIds.length} selected)."
+                              : "Nominate 1 or up to $classicMaxSelectable suspects (${selectedIds.length}/$classicMaxSelectable selected).")
+                          : "Choose the player your group agreed on."),
                   style: WKTypography.bodyMedium.copyWith(
-                    color: isOneShot ? WKColors.offWhite : WKColors.textSecondary,
+                    color: (isOneShot || isClassicMulti)
+                        ? WKColors.offWhite
+                        : WKColors.textSecondary,
                     fontWeight: isOneShot ? FontWeight.w600 : FontWeight.w400,
                   ),
                 ),
@@ -210,10 +242,10 @@ class _VotingScreenState extends State<VotingScreen> {
                           isSelected: isSelected,
                           onTap: () {
                             if (isLocked) return;
-                            if (isMultiImposter) {
+                            if (isMultiSelectable) {
                               engine.toggleAccusedPlayer(
                                 player.id,
-                                maxSelectable: requiredCount,
+                                maxSelectable: maxSelectable,
                               );
                             } else {
                               engine.selectAccusedPlayer(player.id);
@@ -229,8 +261,12 @@ class _VotingScreenState extends State<VotingScreen> {
                 // CTA: Confirm Vote
                 PrimaryButton(
                   text: isOneShot
-                      ? (isMultiImposter ? 'CONFIRM VOTE ($requiredCount)' : 'CONFIRM VOTE')
-                      : 'CONFIRM',
+                      ? (isOneShotMulti
+                          ? 'CONFIRM VOTE ($oneShotRequiredCount)'
+                          : 'CONFIRM VOTE')
+                      : (isClassicMulti && selectedIds.isNotEmpty
+                          ? 'CONFIRM (${selectedIds.length})'
+                          : 'CONFIRM'),
                   color: isSelectionReady ? WKColors.red : null,
                   textColor: isSelectionReady ? WKColors.offWhite : null,
                   onPressed: (isSelectionReady && !isLocked)

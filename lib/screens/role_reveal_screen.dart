@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../data/sarcastic_remarks.dart';
 import '../game/game_engine.dart';
 import '../models/enums.dart';
 import '../models/player.dart';
 import '../theme/wk_colors.dart';
 import '../theme/wk_typography.dart';
 import '../widgets/countdown_dial.dart';
+import '../widgets/leave_game_dialog.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/responsive_scaffold.dart';
 import '../widgets/reveal_gesture.dart';
+import '../widgets/secret_word_text.dart';
 
 /// Screen 6 — Role Reveal: Pass-and-play secret role distribution
-/// using a physical slide-up gesture.
+/// where the player slides the full screen upward to uncover their role.
 class RoleRevealScreen extends StatefulWidget {
   const RoleRevealScreen({super.key});
 
@@ -21,26 +24,43 @@ class RoleRevealScreen extends StatefulWidget {
 }
 
 class _RoleRevealScreenState extends State<RoleRevealScreen> {
+  final GlobalKey<RevealGestureState> _revealKey = GlobalKey<RevealGestureState>();
   bool _isRevealed = false;
   bool _showCountdown = false;
+  bool _isTransitioning = false;
   int _currentRevealedPlayerIndex = -1;
 
   void _onRevealed() {
     setState(() => _isRevealed = true);
   }
 
-  void _hideAndPass(GameEngine engine, bool isLastPlayer) {
-    HapticFeedback.lightImpact();
-    setState(() => _isRevealed = false);
-    if (isLastPlayer) {
-      setState(() => _showCountdown = true);
-    } else {
-      Future.delayed(const Duration(milliseconds: 180), () {
-        if (mounted) {
-          engine.nextReveal();
-        }
-      });
+  Future<void> _onLeave(BuildContext context, GameEngine engine) async {
+    if (_isTransitioning) return;
+    final confirmed = await LeaveGameDialog.show(context);
+    if (confirmed && context.mounted) {
+      engine.leaveGame();
     }
+  }
+
+  Future<void> _hideAndPass(GameEngine engine, bool isLastPlayer) async {
+    if (_isTransitioning) return;
+    _isTransitioning = true;
+    HapticFeedback.lightImpact();
+
+    if (isLastPlayer) {
+      setState(() {
+        _isRevealed = false;
+        _showCountdown = true;
+      });
+      _isTransitioning = false;
+      return;
+    }
+
+    await _revealKey.currentState?.hide();
+    if (!mounted) return;
+    setState(() => _isRevealed = false);
+    engine.nextReveal();
+    _isTransitioning = false;
   }
 
   @override
@@ -80,120 +100,319 @@ class _RoleRevealScreenState extends State<RoleRevealScreen> {
 
     return PopScope(
       canPop: false, // Prevent accidental back during secret reveal
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onLeave(context, engine);
+      },
       child: ResponsiveScaffold(
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              children: [
-                const SizedBox(height: 16),
-                // Top progress row
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'PLAYER ${currentNumber.toString().padLeft(2, '0')} / ${totalPlayers.toString().padLeft(2, '0')}',
-                      style: WKTypography.label.copyWith(
-                        color: WKColors.textMuted,
-                        letterSpacing: 2,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: playerAccent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: playerAccent.withValues(alpha: 0.3)),
-                      ),
-                      child: Text(
-                        'PASS & PLAY',
-                        style: WKTypography.label.copyWith(
-                          fontSize: 10,
-                          color: playerAccent,
-                          letterSpacing: 1.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // Progress bar
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    value: currentNumber / totalPlayers,
-                    minHeight: 4,
-                    backgroundColor: WKColors.surface,
-                    valueColor: AlwaysStoppedAnimation<Color>(playerAccent),
-                  ),
-                ),
-                const Spacer(flex: 1),
+        child: KeyedSubtree(
+          key: ValueKey('reveal_$currentIndex'),
+          child: RevealGesture(
+            key: _revealKey,
+            accentColor: playerAccent,
+            onRevealed: _onRevealed,
+            coverContent: _buildCoverLayer(
+              context: context,
+              engine: engine,
+              player: player,
+              currentNumber: currentNumber,
+              totalPlayers: totalPlayers,
+              playerAccent: playerAccent,
+            ),
+            hiddenContent: _buildRevealedLayer(
+              context: context,
+              player: player,
+              engine: engine,
+              currentNumber: currentNumber,
+              totalPlayers: totalPlayers,
+              playerAccent: playerAccent,
+              isLastPlayer: isLastPlayer,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-                // Player name & prompt
-                Text(
-                  'HAND PHONE TO',
-                  style: WKTypography.label.copyWith(
-                    color: WKColors.textSecondary,
-                    letterSpacing: 3,
-                    fontSize: 12,
-                  ),
-                  textAlign: TextAlign.center,
+  Widget _buildTopHeader({
+    required BuildContext context,
+    required GameEngine engine,
+    required int currentNumber,
+    required int totalPlayers,
+    required Color playerAccent,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Text(
+              'PLAYER ${currentNumber.toString().padLeft(2, '0')} / ${totalPlayers.toString().padLeft(2, '0')}',
+              style: WKTypography.label.copyWith(
+                color: WKColors.textMuted,
+                letterSpacing: 2,
+              ),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: playerAccent.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: playerAccent.withValues(alpha: 0.3)),
+              ),
+              child: Text(
+                'PASS & PLAY',
+                style: WKTypography.label.copyWith(
+                  fontSize: 10,
+                  color: playerAccent,
+                  letterSpacing: 1.5,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  player.name.toUpperCase(),
-                  style: WKTypography.displayMedium.copyWith(
-                    fontSize: 42,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2,
-                    color: WKColors.offWhite,
-                  ),
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 10),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _onLeave(context, engine),
+              child: const Padding(
+                padding: EdgeInsets.all(4),
+                child: Icon(
+                  Icons.close_rounded,
+                  color: WKColors.textMuted,
+                  size: 22,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  _isRevealed ? 'Keep your screen hidden.' : 'Only this player should look.',
-                  style: WKTypography.bodySmall.copyWith(
-                    color: WKColors.textMuted,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const Spacer(flex: 1),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: LinearProgressIndicator(
+            value: currentNumber / totalPlayers,
+            minHeight: 4,
+            backgroundColor: WKColors.surface,
+            valueColor: AlwaysStoppedAnimation<Color>(playerAccent),
+          ),
+        ),
+      ],
+    );
+  }
 
-                // Interactive gesture reveal card
-                KeyedSubtree(
-                  key: ValueKey('reveal_$currentIndex'),
-                  child: RevealGesture(
-                    accentColor: playerAccent,
-                    onRevealed: _onRevealed,
-                    hiddenContent: _buildRoleContent(player, engine),
-                  ),
+  Widget _buildCoverLayer({
+    required BuildContext context,
+    required GameEngine engine,
+    required Player player,
+    required int currentNumber,
+    required int totalPlayers,
+    required Color playerAccent,
+  }) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          children: [
+            _buildTopHeader(
+              context: context,
+              engine: engine,
+              currentNumber: currentNumber,
+              totalPlayers: totalPlayers,
+              playerAccent: playerAccent,
+            ),
+            const Spacer(flex: 2),
+            Text(
+              'HAND PHONE TO',
+              style: WKTypography.label.copyWith(
+                color: WKColors.textSecondary,
+                letterSpacing: 3,
+                fontSize: 12,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              player.name.toUpperCase(),
+              style: WKTypography.displayMedium.copyWith(
+                fontSize: 44,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 2,
+                color: WKColors.offWhite,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Only this player should look.',
+              style: WKTypography.bodyMedium.copyWith(
+                color: WKColors.textMuted,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const Spacer(flex: 2),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+              decoration: BoxDecoration(
+                color: WKColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: playerAccent.withValues(alpha: 0.25),
                 ),
-                const Spacer(flex: 2),
-
-                // Action button: HIDE & PASS / START DISCUSSION
-                if (_isRevealed) ...[
-                  PrimaryButton(
-                    text: isLastPlayer ? 'START DISCUSSION' : 'HIDE & PASS',
-                    color: isLastPlayer ? WKColors.yellow : WKColors.offWhite,
-                    textColor: WKColors.black,
-                    icon: isLastPlayer ? Icons.forum_rounded : Icons.arrow_forward_rounded,
-                    onPressed: () => _hideAndPass(engine, isLastPlayer),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.keyboard_arrow_up_rounded,
+                    color: playerAccent,
+                    size: 46,
                   ),
-                ] else ...[
+                  const SizedBox(height: 6),
                   Text(
-                    'Swipe up or tap to reveal your role',
+                    'SLIDE SCREEN UP\nTO REVEAL',
+                    style: WKTypography.label.copyWith(
+                      color: playerAccent,
+                      fontSize: 12,
+                      letterSpacing: 2,
+                      height: 1.4,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Drag anywhere or tap',
                     style: WKTypography.bodySmall.copyWith(
                       color: WKColors.textMuted,
                     ),
                   ),
                 ],
-                const SizedBox(height: 24),
-              ],
+              ),
             ),
-          ),
+            const Spacer(flex: 1),
+            // Bottom grip handle
+            Container(
+              width: 48,
+              height: 4,
+              decoration: BoxDecoration(
+                color: playerAccent.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRevealedLayer({
+    required BuildContext context,
+    required Player player,
+    required GameEngine engine,
+    required int currentNumber,
+    required int totalPlayers,
+    required Color playerAccent,
+    required bool isLastPlayer,
+  }) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          children: [
+            _buildTopHeader(
+              context: context,
+              engine: engine,
+              currentNumber: currentNumber,
+              totalPlayers: totalPlayers,
+              playerAccent: playerAccent,
+            ),
+            const Spacer(flex: 1),
+            Text(
+              player.name.toUpperCase(),
+              style: WKTypography.headingLarge.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: 2,
+                color: WKColors.textSecondary,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Keep your screen hidden.',
+              style: WKTypography.bodySmall.copyWith(
+                color: WKColors.textMuted,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const Spacer(flex: 1),
+            Flexible(
+              flex: 6,
+              child: SingleChildScrollView(
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 24, vertical: 30),
+                  decoration: BoxDecoration(
+                    color: WKColors.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: (player.role == PlayerRole.imposter
+                              ? WKColors.red
+                              : WKColors.green)
+                          .withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: _buildRoleContent(player, engine),
+                ),
+              ),
+            ),
+            const Spacer(flex: 1),
+            if (_isRevealed)
+              PrimaryButton(
+                text: isLastPlayer ? 'START DISCUSSION' : 'HIDE & PASS',
+                color: isLastPlayer ? WKColors.yellow : WKColors.offWhite,
+                textColor: WKColors.black,
+                icon: isLastPlayer
+                    ? Icons.forum_rounded
+                    : Icons.arrow_forward_rounded,
+                onPressed: () => _hideAndPass(engine, isLastPlayer),
+              )
+            else
+              const SizedBox(height: 56),
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? _resolveCivilianCategory(Player player, GameEngine engine) {
+    if (engine.state.wordDistribution == WordDistribution.unique) {
+      final idx = engine.state.players.indexWhere((p) => p.id == player.id);
+      if (idx >= 0 && idx < engine.state.assignedChaosWords.length) {
+        return engine.state.assignedChaosWords[idx].category;
+      }
+    }
+    return engine.state.currentWord?.category;
+  }
+
+  Widget _categoryBadge(String category) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: WKColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'CATEGORY: ${category.toUpperCase()}',
+        style: WKTypography.label.copyWith(
+          color: WKColors.yellow,
+          letterSpacing: 2,
+          fontSize: 12,
         ),
       ),
     );
@@ -202,6 +421,8 @@ class _RoleRevealScreenState extends State<RoleRevealScreen> {
   Widget _buildRoleContent(Player player, GameEngine engine) {
     final isImposter = player.role == PlayerRole.imposter;
     final accentColor = isImposter ? WKColors.red : WKColors.green;
+    final civilianCategory =
+        isImposter ? null : _resolveCivilianCategory(player, engine);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -240,21 +461,7 @@ class _RoleRevealScreenState extends State<RoleRevealScreen> {
           ),
           const SizedBox(height: 16),
           if (player.categoryHint != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: WKColors.surfaceElevated,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                'CATEGORY: ${player.categoryHint!.toUpperCase()}',
-                style: WKTypography.label.copyWith(
-                  color: WKColors.yellow,
-                  letterSpacing: 2,
-                  fontSize: 12,
-                ),
-              ),
-            ),
+            _categoryBadge(player.categoryHint!),
             const SizedBox(height: 12),
           ],
           if (engine.state.settings.impostersKnowEachOther) ...[
@@ -318,9 +525,10 @@ class _RoleRevealScreenState extends State<RoleRevealScreen> {
             }(),
           ],
           Text(
-            'Blend in. Listen carefully. Do not get caught.',
+            SarcasticRemarks.getImposterTip(player.id),
             style: WKTypography.bodyMedium.copyWith(
               color: WKColors.textSecondary,
+              fontStyle: FontStyle.italic,
             ),
             textAlign: TextAlign.center,
           ),
@@ -334,21 +542,25 @@ class _RoleRevealScreenState extends State<RoleRevealScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Text(
-            (player.secretWord ?? '???').toUpperCase(),
+          SecretWordText(
+            text: player.secretWord ?? '???',
             style: WKTypography.displayLarge.copyWith(
               color: WKColors.green,
               fontSize: 40,
               fontWeight: FontWeight.w900,
               letterSpacing: 2,
             ),
-            textAlign: TextAlign.center,
           ),
+          if (civilianCategory != null) ...[
+            const SizedBox(height: 14),
+            _categoryBadge(civilianCategory),
+          ],
           const SizedBox(height: 14),
           Text(
-            'Give subtle clues. Spot whoever is bluffing.',
+            SarcasticRemarks.getCivilianTip(player.id),
             style: WKTypography.bodyMedium.copyWith(
               color: WKColors.textSecondary,
+              fontStyle: FontStyle.italic,
             ),
             textAlign: TextAlign.center,
           ),

@@ -446,5 +446,35 @@ void main() {
       engine.proceedFromVoteResult();
       expect(engine.state.phase, equals(GamePhase.discussion));
     });
+
+    test('32. Unselecting Chaos Mode resets wordDistribution to shared for next game', () {
+      final engine = _createEngine();
+      engine.startNewGame();
+      for (var i = 1; i <= 5; i++) {
+        engine.addPlayer('P$i');
+      }
+
+      // First game: Chaos Mode with Everyone Different ON
+      engine.setImposterMode(ImposterMode.chaos);
+      engine.setWordDistribution(WordDistribution.unique);
+      expect(engine.state.settings.wordDistribution, equals(WordDistribution.unique));
+      expect(engine.startGame(), isNull);
+
+      // Play again and switch to 1 Imposter (unselecting Chaos Mode)
+      engine.playAgain();
+      engine.setImposterMode(ImposterMode.fixed);
+      engine.setImposterCount(1);
+
+      expect(engine.state.settings.wordDistribution, equals(WordDistribution.shared));
+      expect(engine.startGame(), isNull);
+
+      // Civilians must all share the exact same secret word
+      final civilianWords = engine.state.players
+          .where((p) => p.isCivilian)
+          .map((p) => p.secretWord)
+          .toSet();
+      expect(civilianWords.length, equals(1));
+      expect(civilianWords.first, equals(engine.state.currentWord?.word));
+    });
   });
 }

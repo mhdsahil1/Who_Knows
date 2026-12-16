@@ -4,22 +4,19 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../data/word_database.dart';
 import '../game/game_engine.dart';
+import '../models/enums.dart';
 import '../theme/wk_colors.dart';
 import '../theme/wk_typography.dart';
 import '../widgets/category_tile.dart';
-import '../widgets/info_button.dart';
 import '../widgets/leave_game_dialog.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/responsive_scaffold.dart';
 import '../widgets/setup_progress.dart';
-import '../widgets/toggle_option.dart';
 import 'associated_words_screen.dart';
 import 'my_words_screen.dart';
-import 'ready_screen.dart';
 
-/// Setup Step 4/5 — CHOOSE YOUR WORDS
-/// Allows selecting word categories, toggling personal word sources,
-/// and toggling imposter category hints.
+/// Setup Step 3/3 — CHOOSE WORDS & START
+/// Allows selecting word categories, toggling custom packs, and starting the game.
 class CategorySelectionScreen extends StatefulWidget {
   const CategorySelectionScreen({super.key});
 
@@ -89,29 +86,44 @@ class _CategorySelectionScreenState extends State<CategorySelectionScreen> {
     }
   }
 
-  void _onNext(GameEngine engine) {
+  void _startGame(BuildContext context, GameEngine engine) {
+    HapticFeedback.heavyImpact();
     engine.setSelectedCategories(_selectedCategories);
-
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ChangeNotifierProvider.value(
-          value: engine,
-          child: const ReadyScreen(),
+    final error = engine.startGame();
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error),
+          backgroundColor: WKColors.red,
         ),
-      ),
-    );
+      );
+    } else {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final engine = context.watch<GameEngine>();
     final settings = engine.state.settings;
+    final players = engine.state.players;
     final myWordsCount = engine.myWordsService.count;
     final assocWordsCount = engine.associatedWordsService.totalCount;
 
     final hasSelection = _selectedCategories.isNotEmpty ||
         (settings.myWordsEnabled && myWordsCount > 0) ||
         (settings.associatedWordsEnabled && assocWordsCount > 0);
+
+    final modeLabel =
+        settings.gameMode == GameMode.oneShotVote ? 'One-Shot' : 'Classic';
+    final String imposterLabel;
+    if (settings.imposterMode == ImposterMode.chaos) {
+      imposterLabel = 'Chaos';
+    } else if (settings.imposterMode == ImposterMode.custom) {
+      imposterLabel = '${settings.customImposterCount} Imp';
+    } else {
+      imposterLabel = '${settings.imposterCount} Imp';
+    }
 
     return PopScope(
       canPop: true,
@@ -134,7 +146,7 @@ class _CategorySelectionScreenState extends State<CategorySelectionScreen> {
                       ),
                     ),
                     const Spacer(),
-                    const SetupProgress(step: 4, total: 5),
+                    const SetupProgress(step: 3, total: 3),
                     const Spacer(),
                     GestureDetector(
                       onTap: () => _onLeave(engine),
@@ -147,7 +159,7 @@ class _CategorySelectionScreenState extends State<CategorySelectionScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
               Expanded(
                 child: ListView(
@@ -155,116 +167,123 @@ class _CategorySelectionScreenState extends State<CategorySelectionScreen> {
                   children: [
                     // Title
                     Text(
-                      'CHOOSE\nYOUR WORDS',
+                      'CHOOSE\nWORDS',
                       style: WKTypography.displayMedium.copyWith(
                         height: 0.95,
                         letterSpacing: 2,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Text(
-                      'Pick what can appear in this game.',
+                      'Pick categories or custom packs.',
                       style: WKTypography.bodyMedium.copyWith(
                         color: WKColors.textSecondary,
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 18),
 
-                    // Section: PERSONAL WORD SOURCES
+                    // Compact custom packs row
                     Text(
-                      'PERSONAL WORD SOURCES',
+                      'CUSTOM PACKS',
                       style: WKTypography.label.copyWith(
                         color: WKColors.textMuted,
                         letterSpacing: 2,
                       ),
                     ),
-                    const SizedBox(height: 12),
-
-                    // My Words Card
-                    _buildPersonalSourceCard(
-                      title: 'MY WORDS',
-                      subtitle: '$myWordsCount words',
-                      description: 'Custom words created for your games.',
-                      isEnabled: settings.myWordsEnabled,
-                      onToggle: (val) {
-                        HapticFeedback.selectionClick();
-                        engine.setMyWordsEnabled(val);
-                      },
-                      onManage: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => ChangeNotifierProvider.value(
-                              value: engine,
-                              child: const MyWordsScreen(),
-                            ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _compactPackChip(
+                            title: 'MY WORDS',
+                            count: myWordsCount,
+                            isEnabled: settings.myWordsEnabled,
+                            onToggle: () {
+                              HapticFeedback.selectionClick();
+                              engine.setMyWordsEnabled(!settings.myWordsEnabled);
+                            },
+                            onManage: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ChangeNotifierProvider.value(
+                                    value: engine,
+                                    child: const MyWordsScreen(),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
-
-                    // Associated Words Card
-                    _buildPersonalSourceCard(
-                      title: 'ASSOCIATED WORDS',
-                      subtitle: '$assocWordsCount words',
-                      description:
-                          'Generic words dynamically combined with player names.',
-                      isEnabled: settings.associatedWordsEnabled,
-                      onToggle: (val) {
-                        HapticFeedback.selectionClick();
-                        engine.setAssociatedWordsEnabled(val);
-                      },
-                      onManage: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => ChangeNotifierProvider.value(
-                              value: engine,
-                              child: const AssociatedWordsScreen(),
-                            ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _compactPackChip(
+                            title: 'ASSOCIATED',
+                            count: assocWordsCount,
+                            isEnabled: settings.associatedWordsEnabled,
+                            onToggle: () {
+                              HapticFeedback.selectionClick();
+                              engine.setAssociatedWordsEnabled(
+                                !settings.associatedWordsEnabled,
+                              );
+                            },
+                            onManage: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ChangeNotifierProvider.value(
+                                    value: engine,
+                                    child: const AssociatedWordsScreen(),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
-                        );
-                      },
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 20),
 
-                    // Section: BUILT-IN CATEGORIES
-                    Text(
-                      'BUILT-IN CATEGORIES',
-                      style: WKTypography.label.copyWith(
-                        color: WKColors.textMuted,
-                        letterSpacing: 2,
-                      ),
+                    // Categories header & count
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'CATEGORIES',
+                          style: WKTypography.label.copyWith(
+                            color: WKColors.textMuted,
+                            letterSpacing: 2,
+                          ),
+                        ),
+                        Text(
+                          '${_selectedCategories.length} / ${_allCategories.length}',
+                          style: WKTypography.label.copyWith(
+                            color: WKColors.yellow,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
 
                     // Quick action buttons
                     Row(
                       children: [
                         _buildActionButton('SHUFFLE', _shuffle),
                         const SizedBox(width: 8),
-                        _buildActionButton('SELECT ALL', _selectAll),
+                        _buildActionButton('ALL', _selectAll),
                         const SizedBox(width: 8),
-                        _buildActionButton('CLEAR ALL', _clearAll),
+                        _buildActionButton('NONE', _clearAll),
                       ],
                     ),
-                    const SizedBox(height: 16),
-
-                    // Selected count counter
-                    Text(
-                      '${_selectedCategories.length} / ${_allCategories.length} CATEGORIES SELECTED',
-                      style: WKTypography.label.copyWith(
-                        color: WKColors.textMuted,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
                     // Category tiles
                     ..._allCategories.map((cat) {
-                      final wordCount =
-                          WordDatabase.allWords.where((w) => w.category == cat).length;
+                      final wordCount = WordDatabase.allWords
+                          .where((w) => w.category == cat)
+                          .length;
                       final isSelected = _selectedCategories.contains(cat);
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.only(bottom: 8),
                         child: CategoryTile(
                           name: cat,
                           wordCount: wordCount,
@@ -273,47 +292,32 @@ class _CategorySelectionScreenState extends State<CategorySelectionScreen> {
                         ),
                       );
                     }),
-                    const SizedBox(height: 24),
-
-                    // Show hint to imposter option
-                    Row(
-                      children: [
-                        Text(
-                          'IMPOSTER HINTS',
-                          style: WKTypography.label.copyWith(
-                            color: WKColors.textMuted,
-                            letterSpacing: 2,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const InfoButton(
-                          title: 'SHOW HINT TO IMPOSTER',
-                          explanation:
-                              'When ON, Imposters see the category name (e.g. "Food") to help them blend in. When OFF, they receive no hint at all.',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ToggleOption(
-                      label: 'SHOW CATEGORY HINT',
-                      subtitle: 'Imposter sees category name as a clue',
-                      value: settings.showHintToImposter,
-                      onChanged: (val) {
-                        HapticFeedback.selectionClick();
-                        engine.setShowHintToImposter(val);
-                      },
-                    ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
                   ],
                 ),
               ),
 
-              // NEXT button
+              // Compact summary + START GAME button
               Padding(
-                padding: const EdgeInsets.all(24),
-                child: PrimaryButton(
-                  text: 'NEXT',
-                  onPressed: hasSelection ? () => _onNext(engine) : null,
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${players.length} Players • $modeLabel • $imposterLabel • ${_selectedCategories.length} Categories',
+                      style: WKTypography.bodySmall.copyWith(
+                        color: WKColors.textSecondary,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 10),
+                    PrimaryButton(
+                      text: 'START GAME',
+                      onPressed: hasSelection
+                          ? () => _startGame(context, engine)
+                          : null,
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -323,122 +327,69 @@ class _CategorySelectionScreenState extends State<CategorySelectionScreen> {
     );
   }
 
-  Widget _buildPersonalSourceCard({
+  Widget _compactPackChip({
     required String title,
-    required String subtitle,
-    required String description,
+    required int count,
     required bool isEnabled,
-    required ValueChanged<bool> onToggle,
+    required VoidCallback onToggle,
     required VoidCallback onManage,
   }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isEnabled ? WKColors.surface : WKColors.blackLight,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isEnabled ? WKColors.offWhite : WKColors.blackMedium,
-          width: 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            title,
-                            style: WKTypography.headingSmall.copyWith(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.5,
-                              color: isEnabled
-                                  ? WKColors.offWhite
-                                  : WKColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: WKColors.blackMedium,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            subtitle,
-                            style: WKTypography.label.copyWith(
-                              fontSize: 10,
-                              color: WKColors.textMuted,
-                              letterSpacing: 0,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      description,
-                      style: WKTypography.bodySmall.copyWith(
-                        color: WKColors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Switch(
-                value: isEnabled,
-                onChanged: onToggle,
-                activeThumbColor: WKColors.yellow,
-                activeTrackColor: WKColors.yellow.withValues(alpha: 0.3),
-                inactiveThumbColor: WKColors.textMuted,
-                inactiveTrackColor: WKColors.blackMedium,
-              ),
-            ],
+    return GestureDetector(
+      onTap: onToggle,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: isEnabled ? WKColors.offWhite : WKColors.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isEnabled ? WKColors.offWhite : WKColors.blackMedium,
           ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: GestureDetector(
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: WKTypography.label.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1,
+                      color: isEnabled ? WKColors.black : WKColors.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$count words',
+                    style: WKTypography.bodySmall.copyWith(
+                      fontSize: 11,
+                      color: isEnabled
+                          ? WKColors.black.withValues(alpha: 0.65)
+                          : WKColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: onManage,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.settings_outlined,
-                      size: 14,
-                      color: WKColors.yellow,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'MANAGE',
-                      style: WKTypography.label.copyWith(
-                        fontSize: 11,
-                        color: WKColors.yellow,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                  ],
+                padding: const EdgeInsets.all(6),
+                child: Icon(
+                  Icons.edit_outlined,
+                  size: 16,
+                  color: isEnabled ? WKColors.black : WKColors.yellow,
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -448,7 +399,7 @@ class _CategorySelectionScreenState extends State<CategorySelectionScreen> {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
             color: WKColors.surface,
             borderRadius: BorderRadius.circular(8),

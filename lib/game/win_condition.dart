@@ -29,24 +29,24 @@ class WinCondition {
       return RoundOutcome.imposterCaught;
     }
 
-    // Civilian was eliminated — check if imposters now dominate.
+    // Civilian was eliminated — match continues until only 1 civilian remains.
     final activeImposters =
         remainingActivePlayers.where((p) => p.isImposter).length;
     final activeCivilians =
         remainingActivePlayers.where((p) => p.isCivilian).length;
 
-    if (activeImposters > 0 && activeImposters >= activeCivilians) {
+    if (activeImposters > 0 && activeCivilians <= 1) {
       return RoundOutcome.impostersWin;
     }
 
     return RoundOutcome.civilianEliminated;
   }
 
-  /// Check if imposters have won due to numbers (called at various points).
+  /// Check if imposters have won due to only 1 (or 0) civilians remaining.
   bool impostersOutnumberCivilians(List<Player> activePlayers) {
     final imposters = activePlayers.where((p) => p.isImposter).length;
     final civilians = activePlayers.where((p) => p.isCivilian).length;
-    return imposters > 0 && imposters >= civilians;
+    return imposters > 0 && civilians <= 1;
   }
 
   /// Check if all imposters have been eliminated.

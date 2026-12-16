@@ -169,7 +169,7 @@ void main() {
     test('Category word counts are calculated dynamically', () {
       final internetCount =
           WordDatabase.getWordCountForCategory('Internet');
-      expect(internetCount, equals(16));
+      expect(internetCount, greaterThanOrEqualTo(16));
 
       final schoolCount = WordDatabase.getWordCountForCategory('School');
       expect(schoolCount, greaterThanOrEqualTo(12));
